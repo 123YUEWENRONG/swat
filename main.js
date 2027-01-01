@@ -199,23 +199,23 @@ function contents(name) {
     return (
       tip(
         'rage',
-        '追着它，逼它先出招',
-        '移动鼠标或按住拖动拍影，点按或松手出拍。正常难度看动作，先试试贴着暴躁虫追。',
+        '120 秒，你和飞虫比谁赢得多',
+        '拍中你赢一分，失手或让它溜走，飞虫赢一分。积分另算。触屏拖动拍影，松手出拍。',
       ) +
       tip(
         'dizzy',
-        '冲过头就是机会',
-        '等它急刹发晕、假死睁眼或落地搓手。用性格诱出破绽再命中，额外加 80 分。',
+        '逼它出招，等它真的停下',
+        '贴着暴躁虫追，等它急刹发晕再拍。诱招命中加 80 分，故技重施要提防它再闪一下。',
       ) +
       tip(
         'laugh',
-        '拍空了也别急',
-        '趁它捧腹大笑、跳完舞或向你鞠躬时反击，额外加 40 分。被骗会多冷却 0.2 秒。',
+        '忍住，等它笑弯腰',
+        '拍空后再抢拍会扣 2 秒。反击命中加 40 分，还能夺回它刚赢的一分。假死睁眼时拍中加 50 分。',
       ) +
       tip(
         'bite',
-        '120 秒，连击最高 2 倍',
-        '每 3 只换一种性格。看穿假死加 50 分，打断叮咬加 75 分。分数按模式和难度分榜。',
+        '连空三拍，小剧场开演',
+        '演出时停表，点道具让它出糗，反击机会更长。每拍中 3 只换性格，连击最高 2 倍。',
       ) +
       '<div class="actions">' +
       actionButton('traits', '性格图鉴') +
@@ -297,7 +297,7 @@ function contents(name) {
       actionButton('share', icon('share') + '分享战绩', 'cream') +
       '</div><div class="actions">' +
       actionButton('home', '主菜单') +
-      actionButton('start', '再来一局', 'gold') +
+      actionButton('start', game.normal && s.rival >= s.hits ? '再战一局' : '再来一局', 'gold') +
       '</div>'
     );
   }
@@ -314,6 +314,12 @@ function dialog(name) {
     (name === 'result' ? '' : actionButton('close', icon('close'), 'cream close')) +
     contents(name);
   if (name === 'board') renderBoard();
+  if (name === 'result' && game.normal) {
+    const { hits, rival } = game.stats;
+    const verdict = hits > rival ? '你赢了！' : hits === rival ? '打平了！' : '飞虫赢了';
+    $('#dialogTitle').innerHTML =
+      verdict + ' <span class="duel-score">你 ' + hits + ' ∶ ' + rival + ' 虫</span>';
+  }
   if (name === 'settings') $('#playerName').value = prefs.name;
   if (name === 'share') renderShare();
   sheet.querySelector('.close')?.setAttribute('aria-label', '关闭');
@@ -432,7 +438,16 @@ function refreshHud() {
   $('#clock').textContent =
     String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
   $('.time').classList.toggle('danger', seconds <= 10);
-  $('#stage').textContent = '第 ' + g.level + ' 关';
+  const showing = g.theatre.waiting;
+  $('#hud').classList.toggle('showing', showing);
+  $('#game').classList.toggle('cinema', showing);
+  $('#skipShow').hidden = !showing;
+  $('#hud').classList.toggle('versus', g.normal);
+  $('#duel').hidden = !g.normal;
+  $('#playerPoint').textContent = g.stats.hits;
+  $('#bugPoint').textContent = g.stats.rival;
+  $('#stage').textContent =
+    g.normal && g.w <= g.h ? g.level + ' 关 · ' + g.personality.name : '第 ' + g.level + ' 关';
   $('#character').textContent = (g.normal ? '正常' : '新手') + ' · ' + g.personality.name + '型';
   $('#restart').classList.toggle('callout', g.pointing);
   $('#hud').classList.toggle('point-score', g.director.pointTarget === 'points');
@@ -461,6 +476,9 @@ document.addEventListener('click', (e) => {
   audio.unlock();
   if (act !== 'start' && act !== 'sound') audio.play('click');
   switch (act) {
+    case 'skip':
+      if (view === 'play' && !modal) game.theatre.skip();
+      break;
     case 'sound':
       prefs.muted = !prefs.muted;
       sync();

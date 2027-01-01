@@ -46,7 +46,7 @@ test('Only normal mode responds to sustained movement, including drag on a phone
       assert.equal(g.state, 'bait');
       assert.equal(g.pose, 'rage');
       assert.ok(!g.open);
-      advance(g, 0.45);
+      advance(g, g.wind - g.t + 0.06);
       assert.equal(g.pose, 'dizzy');
       assert.doesNotMatch(g.guidance, /光圈|现在拍/);
       hit(g, mobile);
@@ -99,12 +99,12 @@ test('A shy insect ignores a tail chase, retreats from a blockade, then stops in
   hit(g);
   assert.equal(g.stats.created, 1);
 });
-test('A vain insect poses in front of a held swatter', () => {
+test('A vain insect poses in front of a nearby held swatter', () => {
   const g = match(4);
-  g.setAim(g.w * 0.61, g.h * 0.45);
-  advance(g, 1.45);
+  g.setAim(g.w * 0.34, g.h * 0.45);
+  advance(g, 1.56);
   assert.equal(g.pose, 'bow');
-  assert.equal(g.x, 0.61);
+  assert.ok(Math.abs(g.x - 0.34) < 0.001);
   hit(g);
   assert.equal(g.stats.score, 180);
 });
@@ -127,7 +127,7 @@ test('A miss in normal mode can be punished during the returning laugh', () => {
   const g = match();
   miss(g);
   assert.equal(g.open, false);
-  advance(g, 0.89);
+  advance(g, g.wind - g.t + 0.08);
   assert.equal(g.pose, 'laugh');
   hit(g);
   assert.equal(g.stats.counters, 1);
@@ -145,7 +145,7 @@ test('The fifth miss points at restart, independently of the third-miss mercy ru
         advance(g, g.duration - g.t + 0.02);
         assert.equal(g.state, 'fake');
         assert.equal(g.missRun, 0);
-      } else advance(g, 0.54);
+      } else advance(g, 0.64);
     }
     assert.equal(g.director.pointTarget, 'restart');
     assert.equal(g.pose, 'point');

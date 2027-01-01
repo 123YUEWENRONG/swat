@@ -78,7 +78,9 @@
     const r = snapshot(record);
     const s = r.stats;
     const challenge = s.taunts ? `被嘲讽了${s.taunts}次，你能比我少吗？` : '一次都没被嘲讽！轮到你了。';
-    return `《拍死它！》${opponent(r)}（${difficultyName(r)}）\n${r.name} 拿下 ${s.score} 分，拍中 ${s.hits || 0} 只，最高 ${s.best || 0} 连击。\n${challenge}`;
+    const duel =
+      r.difficulty === 'normal' && s.rival !== undefined ? `我和飞虫的比分是 ${s.hits} ∶ ${s.rival}。\n` : '';
+    return `《拍死它！》${opponent(r)}（${difficultyName(r)}）\n${r.name} 拿下 ${s.score} 分，拍中 ${s.hits || 0} 只，最高 ${s.best || 0} 连击。\n${duel}${challenge}`;
   }
 
   // Check logo exportability without tainting the final poster when running from file:.
@@ -335,7 +337,11 @@
     pill(c, 71, 350, 818, 759, 58, gradient(c, 350, 1109, ['#fff2bc', '#fffcec', '#fff5d0']), ink, 10);
     pill(c, 89, 368, 782, 723, 42, null, '#edc477', 3);
     ribbon(c);
-    label(c, r.name, 480, 464, 40, 676);
+    const duel =
+      r.difficulty === 'normal' && r.stats.rival !== undefined
+        ? ` · ${r.stats.hits} ∶ ${r.stats.rival} 飞虫`
+        : '';
+    label(c, r.name + duel, 480, 464, 40, 676);
     score(c, r.stats.score);
     pill(c, 219, 676, 522, 68, 34, ink);
     label(c, `${opponent(r)}  ·  ${difficultyName(r)}  ·  第 ${r.level} 关`, 480, 710, 32, 468, '#fff6cb');

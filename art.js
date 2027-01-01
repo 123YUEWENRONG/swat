@@ -489,9 +489,15 @@ class Stage {
         bites: g.stats.bites,
       });
     }
+    if (g.theatre.waiting) {
+      g.theatre.draw(c, false, this.still, prefs.bubbles);
+      this.drawActor(g);
+      g.theatre.draw(c, true, this.still, prefs.bubbles);
+      return;
+    }
     this.aim(g);
     const inFront =
-      ['face', 'ear', 'taunt', 'graze', 'skit', 'bait'].includes(g.state) ||
+      ['face', 'ear', 'taunt', 'graze', 'skit', 'bait', 'theatre'].includes(g.state) ||
       (g.state === 'hit' && g.t > 0.115);
     if (!inFront) this.drawActor(g);
     this.swatter(g);

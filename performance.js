@@ -65,6 +65,9 @@ class PerformanceDirector {
     this.misses = 0;
     this.lastMove = -10;
     this.clockShown = false;
+    this.lastLure = '';
+    this.nextShow = 3;
+    this.showReadyAt = 0;
   }
   get temperament() {
     return temperaments[castOrder[this.g.level - 1]];
@@ -96,25 +99,37 @@ class PerformanceDirector {
     this.idleAt = this.g.elapsed + 8;
   }
   onHit() {
+    if (this.g.state === 'bait' && this.initiated) this.lastLure = this.action;
+    else this.lastLure = '';
     this.misses = 0;
+    this.nextShow = 3;
     this.pressure = 0;
     this.still = 0;
   }
   onMiss(fooled, graze, face) {
     const g = this.g;
-    if (graze) this.misses = 0;
-    else this.misses++;
+    if (graze) {
+      this.misses = 0;
+      this.nextShow = 3;
+    } else this.misses++;
     if (face) return false;
     if (this.misses > 0 && this.misses % 5 === 0) {
       this.scene('point', true);
       return true;
     }
+    if (this.misses >= this.nextShow && g.time > 2 && g.elapsed >= this.showReadyAt) {
+      this.showReadyAt = g.elapsed + 11;
+      this.nextShow = this.misses + 4;
+      if (this.nextShow % 5 === 0) this.nextShow++;
+      g.theatre.start();
+      return true;
+    }
     if (fooled || graze) return false;
-    if (g.normal && this.temperament.id === 'curious' && g.shot.y >= g.table) {
+    if (g.normal && this.temperament.id === 'curious' && g.shot.y >= g.table && g.state === 'cruise') {
       this.provoke('curious');
       return true;
     }
-    if (this.misses >= 2 && (this.misses === 2 || (this.misses > 3 && Math.random() < 0.38))) {
+    if (!g.normal && this.misses >= 2 && (this.misses === 2 || (this.misses > 3 && Math.random() < 0.38))) {
       this.randomScene(true);
       return true;
     }
@@ -141,7 +156,7 @@ class PerformanceDirector {
     this.counter = counter;
     this.initiated = false;
     g.wind = script.wind;
-    g.window = script.stay;
+    g.window = g.normal ? (scene === 'point' ? 0.4 : 0.35) - (g.level - 1) * 0.009 : script.stay;
     g.begin('skit', g.wind + g.window);
     g.facing = this.pointTarget ? (scene === 'score' ? 1 : -1) : g.x > 0.5 ? -1 : 1;
     const portrait = g.h >= g.w;
@@ -186,8 +201,11 @@ class PerformanceDirector {
     this.initiated = action !== 'actor';
     this.counter = action === 'curious';
     const clampHere = (n, l, h) => Math.min(h, Math.max(l, n));
-    g.wind = { hot: 0.69, actor: 1.52, shy: 0.57, vain: 0.7, curious: 0.88 }[action];
-    g.window = 1.02 - (g.level - 1) * 0.023;
+    this.doubleTake = this.lastLure === action;
+    this.side = g.x > 0.5 ? -1 : 1;
+    g.wind =
+      { hot: 0.69, actor: 1.52, shy: 0.57, vain: 0.7, curious: 0.88 }[action] + (this.doubleTake ? 0.34 : 0);
+    g.window = 0.49 - (g.level - 1) * 0.016 - (this.doubleTake ? 0.062 : 0);
     g.begin('bait', g.wind + g.window);
     g.tx = g.x;
     g.ty = g.y;
@@ -229,6 +247,15 @@ class PerformanceDirector {
         }
         break;
     }
+    // On a repeated lure it first heads for last time's landing, then sidesteps.
+    this.decoy = { x: g.tx, y: g.ty };
+    if (this.doubleTake) {
+      const direction = g.tx > 0.5 ? -1 : 1;
+      const hop = Math.min((g.u * 1.52) / g.w, 0.21);
+      if (action === 'shy') g.ty = g.ty > 0.5 ? 0.31 : 0.67;
+      else g.tx = clampHere(g.tx + direction * hop, 0.12, 0.88);
+      if (action === 'hot') g.ty = g.ty > 0.48 ? g.ty - 0.125 : g.ty + 0.125;
+    }
     if (this.initiated) g.stats.lures++;
   }
   // The normal difficulty reads the player's direction, proximity and intent,
@@ -255,21 +282,21 @@ class PerformanceDirector {
     const distance = Math.hypot(dx, dy);
     const moving = g.elapsed - this.lastMove < 0.145;
     if (!moving) this.still += dt;
-    if (id === 'vain' && this.still > 0.48) {
+    if (id === 'vain' && this.still > 0.58 && distance < 4.4) {
       this.provoke('vain');
       return;
     }
     let good = false,
       wait = 0.2;
     if (id === 'hot') {
-      good = distance < 1.85 && moving;
-      wait = 0.21;
+      good = distance < 1.07 && moving;
+      wait = 0.36;
     } else if (id === 'shy') {
-      good = dx * g.facing > 0.18 && distance < 2.66 && Math.abs(dy) < 1.36;
-      wait = 0.055;
+      good = dx * g.facing > 0.34 && distance < 2.05 && Math.abs(dy) < 0.92;
+      wait = 0.122;
     } else if (id === 'actor') {
-      good = distance < 1.45;
-      wait = 0.095;
+      good = distance < 1.02;
+      wait = 0.165;
     }
     this.pressure = Math.max(0, this.pressure + (good ? dt : -dt * 1.65));
     if (this.pressure >= wait) this.provoke(id);
@@ -304,10 +331,10 @@ class PerformanceDirector {
       if (g.t > 0.28 && !this.initiated && this.active && far && this.lastMove >= g.elapsed - g.t) {
         this.initiated = true;
         g.stats.lures++;
-        g.wind = Math.min(g.wind, g.t + 0.13);
+        g.wind = Math.min(g.wind, g.t + (this.doubleTake ? 0.51 : 0.17));
         g.duration = g.wind + g.window;
       } else if (!this.initiated && g.t >= g.wind) {
-        g.window = 0.34;
+        g.window = 0.21;
         g.duration = g.wind + g.window;
       }
     }
@@ -346,6 +373,19 @@ class PerformanceDirector {
         angle = 0.3 * Math.sin(r * tau * 2);
       } else if (a === 'actor') scale *= 0.86 + 0.035 * Math.sin(g.t * 7);
       else y -= 0.083 * Math.sin(r * Math.PI);
+      if (this.doubleTake) {
+        const move = ease(g.t / Math.max(0.12, g.wind - 0.34)),
+          juke = ease((g.t - g.wind + 0.255) / 0.255);
+        x = g.sx + (this.decoy.x - g.sx) * move + (g.tx - this.decoy.x) * juke;
+        y = g.sy + (this.decoy.y - g.sy) * move + (g.ty - this.decoy.y) * juke;
+        y -= Math.sin(juke * Math.PI) * 0.066;
+        angle = 0.38 * Math.sin(juke * Math.PI) * this.side;
+        if (!this.cued && g.t > g.wind - 0.33) {
+          this.cued = true;
+          g.sound('graze');
+          g.say('还来这招？', 0.39);
+        }
+      }
     }
     if (!g.open && g.t >= g.wind) {
       g.open = true;

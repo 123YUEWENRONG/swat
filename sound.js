@@ -22,7 +22,53 @@
     'bow',
     'dance',
     'yawn',
+    'slate',
+    'shutter',
+    'print',
+    'clang',
+    'bonk',
+    'boing',
+    'whistle',
   ]);
+
+  // Render a small audience once. Stagger the hands across the stereo field
+  // and let a couple of short room reflections fill the gaps between claps.
+  function makeApplause(ctx, noise) {
+    const rate = 22050;
+    const buffer = ctx.createBuffer(2, Math.ceil(rate * 0.72), rate);
+    const left = buffer.getChannelData(0);
+    const right = buffer.getChannelData(1);
+    const clap = new Float32Array(Math.floor(rate * 0.061));
+    const decay = Math.exp(-78 / rate);
+    for (let person = 0; person < 10; person++) {
+      const pan = person / 9;
+      const resonance = (tau * random(660, 1340)) / rate;
+      let fast = 0,
+        slow = 0,
+        envelope = 1;
+      for (let n = 0; n < clap.length; n++) {
+        fast += 0.63 * (noise[(person * clap.length + n) % noise.length] - fast);
+        slow += 0.2 * (fast - slow);
+        const palm = 0.24 * Math.sin(resonance * n) * envelope ** 2;
+        clap[n] = (fast - slow + palm) * envelope;
+        envelope *= decay;
+      }
+      for (let t = random(0, 0.09); t < 0.55; t += random(0.15, 0.23)) {
+        const start = Math.floor(t * rate);
+        const level = random(0.23, 0.39) * Math.min(1, (0.6 - t) * 6);
+        for (let n = 0; n < clap.length; n++) {
+          const tap = clap[n] * level;
+          left[start + n] += tap * (1 - 0.78 * pan);
+          right[start + n] += tap * (0.22 + 0.78 * pan);
+        }
+      }
+    }
+    for (let n = buffer.length - 1; n >= 1291; n--) {
+      left[n] += 0.32 * right[n - 703] + 0.17 * left[n - 1291];
+      right[n] += 0.32 * left[n - 851] + 0.17 * right[n - 1187];
+    }
+    return buffer;
+  }
 
   class BugAudio {
     constructor() {
@@ -65,6 +111,11 @@
       node.gain.value = amount;
       node.connect(dest);
       return node;
+    }
+
+    getApplause() {
+      if (!this.applause) this.applause = makeApplause(this.ctx, this.noise.getChannelData(0));
+      return this.applause;
     }
 
     build() {
@@ -125,6 +176,8 @@
       this.noise = c.createBuffer(1, 2 * c.sampleRate, c.sampleRate);
       const samples = this.noise.getChannelData(0);
       for (let i = 0; i < samples.length; ++i) samples[i] = random(-1, 1);
+      // Prepare the reusable applause between frames, ahead of its first cue.
+      window.requestIdleCallback?.(() => this.getApplause());
       const air = c.createBufferSource();
       air.buffer = this.noise;
       air.loop = true;
@@ -141,7 +194,8 @@
     update({ species, state, pose, x = 0.5, y = 0.5, depth = 0.5, t = 0, duration = 1 }) {
       if (!this.ctx) return;
       const now = this.ctx.currentTime;
-      const quiet = state === 'silent' || state === 'hit' || (state === 'fake' && t < duration - 0.15);
+      const action = state === 'skit' || state === 'bait' || state === 'theatre' ? pose : state;
+      const quiet = action === 'silent' || action === 'hit' || (action === 'fake' && t < duration - 0.15);
       if (quiet) {
         if (this.prev != null) {
           this.amplitude.setTargetAtTime(0, now, 0.003);
@@ -158,9 +212,6 @@
       const phase = clamp(t / Math.max(0.001, duration));
       let pitch = 1,
         volume = 1;
-      // The same pose can recur in a skit and in a bait sequence. Keep the
-      // motion in sync with game time, even after pausing or a slow frame.
-      const action = state === 'skit' || state === 'bait' ? pose : state;
       switch (action) {
         case 'dance': {
           const hop = Math.sin(tau * 3.3 * t);
@@ -248,7 +299,7 @@
           const beat = (t * 5.5) % 1;
           volume = 0.14 + Math.sin(Math.PI * beat) ** 2;
           pitch = 1.2 - 0.23 * beat + 0.06 * Math.sin(t * 13);
-          if (state === 'face') depth = Math.max(depth, 0.93);
+          if (action === 'face') depth = Math.max(depth, 0.93);
           break;
         }
         case 'result':
@@ -325,23 +376,30 @@
       const tone = (...args) => burst('sine', ...args);
       const grit = (...args) => burst('bandpass', ...args);
       const pop = (...args) => burst('triangle', ...args);
-      // Short, nonverbal squeaks. The fly has a huskier, lower register.
-      const squeal = (delay, length, frequencies, volume) => {
+      const glide = (delay, length, frequencies, volume, wave, shape) => {
         const start = now + delay;
         const source = c.createOscillator();
-        source.setPeriodicWave(this.squeak);
-        const scale = this.species === 'fly' ? 0.79 : 1;
-        source.frequency.setValueCurveAtTime(
-          Float32Array.from(frequencies, (f) => f * scale),
-          start,
-          length,
-        );
+        if (typeof wave === 'string') source.type = wave;
+        else source.setPeriodicWave(wave);
+        source.frequency.setValueCurveAtTime(Float32Array.from(frequencies), start, length);
         const envelope = this.gain(out, 0);
-        const curve = Float32Array.from([0, 0.87, 1, 0.74, 0.47, 0.13, 0], (v) => v * volume);
+        const curve = Float32Array.from(shape, (v) => v * volume);
         envelope.gain.setValueCurveAtTime(curve, start, length);
         source.connect(envelope);
         source.start(start);
         source.stop(start + length);
+      };
+      // Short, nonverbal squeaks. The fly has a huskier, lower register.
+      const squeal = (delay, length, frequencies, volume) => {
+        const scale = this.species === 'fly' ? 0.79 : 1;
+        glide(
+          delay,
+          length,
+          frequencies.map((f) => f * scale),
+          volume,
+          this.squeak,
+          [0, 0.87, 1, 0.74, 0.47, 0.13, 0],
+        );
       };
       const slap = (v) => {
         const k = random(0.94, 1.07);
@@ -353,6 +411,92 @@
       };
 
       switch (name) {
+        case 'slate':
+          // A hard wooden snap with a small hinge rebound.
+          grit(0, 0.052, 3400, 1500, 0.67, 0.001, 0.47);
+          tone(0.001, 0.108, 781, 727, 0.27, 0.001);
+          tone(0.002, 0.094, 415, 392, 0.21);
+          grit(0.023, 0.063, 1810, 920, 0.31);
+          pop(0.026, 0.057, 575, 439, 0.12);
+          break;
+        case 'shutter':
+          // Mirror up, flash discharge, curtain return and capacitor whine.
+          for (const delay of [0, 0.082]) {
+            grit(delay, 0.051, 4110, 1530, 0.45, 0.001);
+            pop(delay + 0.005, 0.073, delay ? 435 : 725, 182, 0.23);
+            grit(delay + 0.018, 0.062, 2150, 710, 0.26);
+          }
+          grit(0.019, 0.19, 5820, 2460, 0.23, 0.003, 0.59);
+          tone(0.061, 0.29, 1540, 3710, 0.034, 0.078);
+          break;
+        case 'print':
+          // The roller spins up, chatters under load and releases the print.
+          glide(
+            0,
+            0.36,
+            [119, 266, 273, 259, 278, 283, 325, 112],
+            0.09,
+            'triangle',
+            [0, 1, 0.83, 0.9, 0.75, 0],
+          );
+          for (let i = 0; i < 12; i++) {
+            const delay = 0.012 + i * 0.026;
+            grit(delay, 0.074, random(1130, 1720), 630, 0.19, 0.005);
+            tone(delay, 0.049, 838, 721, 0.038);
+          }
+          grit(0.293, 0.13, 1470, 3910, 0.29, 0.031);
+          pop(0.334, 0.076, 516, 212, 0.135);
+          break;
+        case 'cheer': {
+          const audience = c.createBufferSource();
+          audience.buffer = this.getApplause();
+          audience.connect(out);
+          audience.start();
+          break;
+        }
+        case 'clang':
+          // The trophy handle and bowl ring at different, inharmonic frequencies.
+          grit(0, 0.093, 4100, 1020, 0.46, 0.001);
+          pop(0, 0.112, 221, 83, 0.29);
+          tone(0.002, 0.65, 553, 546, 0.174);
+          tone(0.002, 0.74, 913, 906, 0.127);
+          tone(0.003, 0.6, 937, 934, 0.071);
+          tone(0.004, 0.37, 1846, 1823, 0.082);
+          tone(0.005, 0.26, 2873, 2870, 0.049);
+          break;
+        case 'bonk':
+          grit(0, 0.064, 1130, 613, 0.48, 0.001, 0.47);
+          pop(0.002, 0.14, 318, 88, 0.35);
+          glide(0.01, 0.19, [339, 807, 545, 363, 249], 0.17, 'triangle', [0, 1, 0.84, 0.49, 0.16, 0]);
+          break;
+        case 'boing': {
+          // Successive reversals have less travel as the spring settles.
+          grit(0, 0.12, 3080, 520, 0.22, 0.006);
+          pop(0, 0.085, 241, 105, 0.23);
+          const pitch = [156, 632, 221, 526, 253, 451, 292, 402, 322, 377, 334, 352];
+          const decay = [0, 1, 0.87, 0.76, 0.51, 0.34, 0.19, 0.08, 0];
+          glide(0.003, 0.41, pitch, 0.19, 'triangle', decay);
+          glide(
+            0.009,
+            0.41,
+            pitch.map((f) => f * 2.26),
+            0.053,
+            'sine',
+            decay,
+          );
+          break;
+        }
+        case 'whistle':
+          grit(0, 0.31, 3070, 580, 0.093, 0.073, 1.9);
+          glide(
+            0,
+            0.36,
+            [1130, 1320, 1260, 1150, 946, 761, 495, 244],
+            0.116,
+            'sine',
+            [0, 0.62, 0.84, 1, 0.91, 0.82, 0.73, 0],
+          );
+          break;
         case 'point':
           grit(0, 0.085, 930, 3800, 0.21, 0.025);
           pop(0.038, 0.065, 1260, 435, 0.14);

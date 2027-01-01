@@ -1,6 +1,7 @@
 'use strict';
 const Director =
   typeof module === 'undefined' ? PerformanceDirector : require('./performance.js').PerformanceDirector;
+const ShowDirector = typeof module === 'undefined' ? ComicTheatre : require('./theatre.js');
 const clamp = (v, l = 0, h = 1) => Math.max(l, Math.min(h, v));
 const mix = (a, b, t) => a + (b - a) * t;
 const smooth = (t) => clamp(t) ** 2 * (3 - 2 * clamp(t));
@@ -32,6 +33,7 @@ class Battle {
     this.normal = difficulty === 'normal';
     this.difficulty = difficulty;
     this.director = new Director(this);
+    this.theatre = new ShowDirector(this);
     this.kind = kind;
     this.type = type;
     this.gear = rackets[type];
@@ -51,6 +53,10 @@ class Battle {
       created: 0,
       counters: 0,
       skits: 0,
+      shows: 0,
+      pranks: 0,
+      rival: 0,
+      escapes: 0,
     };
     this.time = 120;
     this.elapsed = 0;
@@ -86,7 +92,7 @@ class Battle {
     this.table = w > h ? 0.755 : 0.8;
   }
   get radius() {
-    return this.u * this.gear.radius;
+    return this.u * this.gear.radius * (this.normal ? 0.78 : 1);
   }
   get size() {
     return this.u * this.scale * (0.84 + this.z * 0.36);
@@ -117,6 +123,7 @@ class Battle {
     return this.state === 'skit' && this.director.action === 'point';
   }
   get pose() {
+    if (this.state === 'theatre') return this.theatre.pose;
     if (this.state === 'skit' || this.state === 'bait') return this.director.pose;
     if (this.normal && this.open) {
       if (this.state === 'taunt') return 'laugh';
@@ -134,13 +141,15 @@ class Battle {
     return Math.min(42, this.u * 0.44);
   }
   setAim(x, y, touch = false, assist = true) {
+    this.pointer = { x, y };
     const offset = touch ? this.touchOffset : 0;
     const target = { x: x / this.w, y: (y - offset) / this.h };
     this.director.aim(target.x, target.y);
     if (
       touch &&
       assist &&
-      Math.hypot(this.x * this.w - x, this.y * this.h - y + offset / 2) < this.radius + this.u * 0.42
+      Math.hypot(this.x * this.w - x, this.y * this.h - y + offset / 2) <
+        this.radius + this.u * (this.normal ? 0.055 : 0.42)
     ) {
       target.x = this.x;
       target.y = this.y;
@@ -265,9 +274,12 @@ class Battle {
       this.fakeRun = 0;
     }
     if (this.cycle === 1) win = 0.8;
-    if (this.normal) win *= act === 'bite' ? 0.92 : 0.77;
     this.wind = wind;
-    this.window = win * factor;
+    this.window = this.normal
+      ? act === 'bite'
+        ? 0.5 - (this.level - 1) * 0.012
+        : Math.max(0.205, Math.min(0.38, win * 0.63) * factor)
+      : win * factor;
     this.begin(act, this.wind + this.window);
     this.dir = this.x > 0.5 ? -1 : 1;
     if (act === 'feint' || act === 'stop' || act === 'launch') this.facing = this.dir;
@@ -279,6 +291,10 @@ class Battle {
     if (act === 'launch') this.facing = this.dir;
   }
   move() {
+    if (this.state === 'theatre') {
+      this.theatre.move();
+      return;
+    }
     if (this.state === 'skit' || this.state === 'bait') {
       this.director.move();
       return;
@@ -430,9 +446,22 @@ class Battle {
       return;
     }
     if (this.state === 'bite') this.bitten();
+    // A fake and its launch count as one escape. A taunt already cost a point.
+    if (
+      this.normal &&
+      this.open &&
+      (acts.includes(this.state) || this.state === 'launch' || this.state === 'bait')
+    ) {
+      this.stats.rival++;
+      this.stats.escapes++;
+    }
     this.startCruise();
   }
   swing(touch = false) {
+    if (this.theatre.waiting) {
+      if (this.pointer) this.theatre.interact(this.pointer.x, this.pointer.y);
+      return false;
+    }
     if (this.shot || this.time <= 0) return false;
     const delay = this.gear.delay * (touch ? 0.8 : 1);
     this.shot = {
@@ -443,7 +472,7 @@ class Battle {
       tilt: this.tilt,
       beganOpen: this.open,
       fake: this.asleep && !this.open,
-      cooldown: this.gear.cool,
+      cooldown: this.gear.cool + (this.normal ? 0.085 : 0),
       landed: false,
     };
     this.director.onSwing();
@@ -468,8 +497,9 @@ class Battle {
       face ? 1.62 : graze ? 0.61 : this.normal ? 1.36 : 1.03,
     );
     if (this.state === 'taunt' && this.normal) {
-      this.wind = fooled ? 0.92 : 0.76;
-      this.window = this.duration - this.wind;
+      this.wind = (fooled ? 1.21 : 0.99) + rand(0, 0.23);
+      this.window = 0.345 - (this.level - 1) * 0.01;
+      this.duration = this.wind + this.window;
     }
     this.facing = this.x > 0.5 ? -1 : 1;
     this.roll = fooled || Math.random() > 0.62;
@@ -490,20 +520,28 @@ class Battle {
   contact() {
     const a = this.shot;
     a.landed = true;
+    const rushed =
+      this.normal &&
+      !a.beganOpen &&
+      (this.state === 'taunt' || (this.state === 'skit' && this.director.counter));
     const d = Math.hypot((this.x - a.x) * this.w, ((this.y - a.y) * this.h) / a.tilt);
-    const reach = this.radius + this.u * 0.16;
+    const reach = this.radius + this.u * (this.normal ? 0.035 : 0.16);
     const near = d <= reach;
     const sameSurface =
       this.plane(a.y) === this.plane(this.y) || Math.abs(a.y - this.y) * this.h < this.radius * 0.38;
     const sameLayer = sameSurface && Math.abs(this.z - a.z) < 0.2;
     const blocked = a.fake && near && sameLayer;
-    const eligible = this.open && sameLayer && !blocked;
+    // In normal play the tell must have happened at the moment of input.
+    const eligible = this.open && (!this.normal || a.beganOpen) && sameLayer && !blocked;
     if (eligible && near) {
       const bite = this.state === 'bite',
         read = this.asleep;
       const created = this.state === 'bait' && this.director.initiated;
       const counter =
-        this.normal && (this.state === 'taunt' || (this.state === 'skit' && this.director.counter));
+        this.normal &&
+        (this.state === 'taunt' ||
+          this.state === 'theatre' ||
+          (this.state === 'skit' && this.director.counter));
       this.director.onHit();
       const s = this.stats;
       this.combo = this.remainingCombo && this.combo ? this.combo + 1 : 1;
@@ -515,7 +553,10 @@ class Battle {
       const points =
         Math.round(100 * multiple) + (bite ? 75 : read ? 50 : 0) + (created ? 80 : counter ? 40 : 0);
       if (created) s.created++;
-      if (counter) s.counters++;
+      if (counter) {
+        s.counters++;
+        s.rival = Math.max(0, s.rival - 1);
+      }
       s.score += points;
       s.best = Math.max(s.best, this.combo);
       s.hits++;
@@ -529,7 +570,7 @@ class Battle {
             : created
               ? '诱招成功！'
               : counter
-                ? '反手一拍！'
+                ? '反击夺回 1 分！'
                 : '啪！') +
           ' +' +
           points,
@@ -555,12 +596,20 @@ class Battle {
       if (this.state === 'bite' && !graze) this.bitten();
       if (this.state !== 'face') this.taunt(blocked, graze);
       else this.stats.taunts++;
+      if (this.normal && !(this.state === 'bait' && this.director.action === 'curious')) {
+        this.stats.rival++;
+        if (rushed) {
+          this.time = Math.max(0, this.time - 2);
+          this.message('追着乱拍！−2 秒', 0.76);
+        } else if (!graze && !blocked && near && !a.beganOpen && !this.theatre.waiting)
+          this.message('抢拍了！', 0.58);
+      }
     }
     this.emit('impact', a);
   }
   tick(dt) {
     this.elapsed += dt;
-    this.time = Math.max(0, this.time - dt);
+    if (!this.theatre.waiting) this.time = Math.max(0, this.time - dt);
     const a = this.shot;
     if (a) a.age += dt;
     if (this.combo && !this.remainingCombo) this.combo = 0;
@@ -580,8 +629,11 @@ class Battle {
     this.arm = clamp(this.arm + (arm ? dt * 3.9 : -dt * 3.35));
   }
   get guidance() {
+    if (this.state === 'theatre' && !this.open) return '';
     if (this.normal) {
-      if (this.state === 'hit' || this.state === 'skit' || this.state === 'face') return '';
+      if (this.state === 'hit' || this.state === 'skit' || this.state === 'face' || this.state === 'theatre')
+        return '';
+      if (this.state === 'bait' && this.director.doubleTake && !this.open) return '它记住这招了，小心虚晃！';
       if (this.state === 'taunt') return '它笑弯了腰，翅膀就扇不动了';
       if (this.state === 'bite' || (this.state === 'cruise' && this.act === 'bite' && this.progress > 0.48))
         return '当心！它要下嘴了';

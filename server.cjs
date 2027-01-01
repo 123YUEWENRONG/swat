@@ -52,6 +52,8 @@ function createServer(dir = path.join(__dirname, '.data')) {
     'insect.js',
     'main.js',
     'performance.js',
+    'props.js',
+    'theatre.js',
     'sound.js',
     'records.js',
     ...fs

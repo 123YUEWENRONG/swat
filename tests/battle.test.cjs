@@ -100,7 +100,8 @@ test('A run of three taunts yields a shorter feint and repeated misses trigger a
     advance(g, 0.55);
   }
   assert.equal(g.mercy, true);
-  advance(g, 0.6);
+  assert.equal(g.state, 'theatre');
+  advance(g, g.duration - g.t + 0.02);
   assert.equal(g.act, 'fake');
   assert.match(g.feedback, /它急了/);
   advance(g, g.duration - g.t + 0.03);

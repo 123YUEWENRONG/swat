@@ -85,3 +85,12 @@ test('Share caption contains the player, opponent, score and taunts without a pr
   for (const item of ['夏天', '胆小', '苍蝇', '正常', '3200', '7次']) assert.ok(line.includes(item));
   assert.doesNotMatch(line, /https?:|localhost/);
 });
+
+test('Normal captions carry the duel score, older and novice rounds remain readable', () => {
+  const a = board();
+  const r = record(1880);
+  assert.doesNotMatch(a.caption(r), /比分/);
+  r.stats.rival = 13;
+  assert.match(a.caption(r), /22 ∶ 13/);
+  assert.doesNotMatch(a.caption({ ...r, difficulty: 'easy' }), /比分/);
+});
