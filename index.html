@@ -14,7 +14,7 @@
   <canvas id="world" aria-label="房间内的飞虫与拍子"></canvas>
   <section id="home" aria-label="游戏主菜单">
     <header class="toolbar">
-      <div id="best" class="cream"><i data-icon="trophy"></i><b>最高分</b><strong class="num" id="record">0</strong></div>
+      <button id="best" data-action="board" class="cream"><i data-icon="trophy"></i><b>最高分</b><strong class="num" id="record">0</strong><span>排行榜</span></button>
       <div class="controls">
         <button class="cream round sound" aria-label="静音" data-action="sound" data-icon="volume"></button>
         <button class="cream round" aria-label="游戏设置" data-icon="settings" data-action="settings"></button>
@@ -29,6 +29,10 @@
         <button class="mode cream" aria-pressed="false" data-action="fly">
           <canvas width="230" height="196" data-bug="fly"></canvas><span>苍蝇模式</span><i class="check" data-icon="check"></i>
         </button>
+      </div>
+      <div id="difficulty" role="group" aria-label="游戏难度">
+        <button data-action="easy" aria-pressed="true">新手<small>菜鸡水平</small></button>
+        <button data-action="normal" aria-pressed="false">正常<small>一般水平</small></button>
       </div>
       <button id="start" data-action="start" class="gold"><i data-icon="play"></i><span>开始游戏</span></button>
     </div>
@@ -49,6 +53,8 @@
         <button class="cream round" aria-label="暂停" data-action="pause" data-icon="pause"></button>
       </div>
     </header>
+    <div id="character"></div>
+    <button id="restart" class="cream" data-action="restart"><i data-icon="again"></i>重开</button>
     <div id="streak" hidden><strong></strong><div><i></i></div></div>
     <div id="hint" hidden></div>
     <div id="level" hidden></div>
@@ -62,8 +68,10 @@
 <script src="insect.js"></script>
 <script src="gear.js"></script>
 <script src="sound.js"></script>
+<script src="performance.js"></script>
 <script src="engine.js"></script>
 <script src="art.js"></script>
+<script src="records.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

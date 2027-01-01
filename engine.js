@@ -1,4 +1,6 @@
 'use strict';
+const Director =
+  typeof module === 'undefined' ? PerformanceDirector : require('./performance.js').PerformanceDirector;
 const clamp = (v, l = 0, h = 1) => Math.max(l, Math.min(h, v));
 const mix = (a, b, t) => a + (b - a) * t;
 const smooth = (t) => clamp(t) ** 2 * (3 - 2 * clamp(t));
@@ -26,7 +28,10 @@ const acts = ['groom', 'stop', 'feint', 'circle', 'ear', 'fake', 'bite'];
 const signature = ['groom', 'stop', 'circle', 'feint', 'ear', 'groom', 'fake', 'circle', 'launch', 'feint'];
 // x, y and depth are normalized so a change of orientation preserves the performance.
 class Battle {
-  constructor(kind, type, receive) {
+  constructor(kind, type, receive, difficulty = 'easy') {
+    this.normal = difficulty === 'normal';
+    this.difficulty = difficulty;
+    this.director = new Director(this);
     this.kind = kind;
     this.type = type;
     this.gear = rackets[type];
@@ -42,6 +47,10 @@ class Battle {
       bites: 0,
       best: 0,
       grazes: 0,
+      lures: 0,
+      created: 0,
+      counters: 0,
+      skits: 0,
     };
     this.time = 120;
     this.elapsed = 0;
@@ -98,7 +107,21 @@ class Battle {
   get tilt() {
     return this.aim.y >= this.table ? 0.63 : this.aim.y < 0.24 ? 0.79 : 0.96;
   }
+  get personality() {
+    return this.director.temperament;
+  }
+  get asleep() {
+    return this.state === 'fake' || (this.state === 'bait' && this.director.action === 'actor');
+  }
+  get pointing() {
+    return this.state === 'skit' && this.director.action === 'point';
+  }
   get pose() {
+    if (this.state === 'skit' || this.state === 'bait') return this.director.pose;
+    if (this.normal && this.open) {
+      if (this.state === 'taunt') return 'laugh';
+      if (['feint', 'launch', 'ear', 'circle'].includes(this.state)) return 'dizzy';
+    }
     if (this.state === 'fake' && this.open) return 'wake';
     if (this.state === 'cruise' && this.progress > 0.8 && this.act === 'fake') return 'stop';
     if (this.state === 'taunt' && this.missRun >= 3 && this.progress > 0.62) return 'groom';
@@ -113,6 +136,7 @@ class Battle {
   setAim(x, y, touch = false, assist = true) {
     const offset = touch ? this.touchOffset : 0;
     const target = { x: x / this.w, y: (y - offset) / this.h };
+    this.director.aim(target.x, target.y);
     if (
       touch &&
       assist &&
@@ -153,13 +177,15 @@ class Battle {
     if (!this.plan.length) {
       const deck = acts.filter((v) => v !== 'bite' || this.kind === 'mosquito');
       if (this.kind === 'mosquito') deck.push('bite');
-      deck.push(signature[this.level - 1]);
+      deck.push(signature[this.level - 1], ...this.personality.favorites);
       while (deck.length) this.plan.push(deck.splice(Math.floor(Math.random() * deck.length), 1)[0]);
       if (this.plan[0] === this.act) this.plan.reverse();
     }
     return this.plan.shift();
   }
   startCruise(first = false) {
+    this.director.pressure = 0;
+    this.director.still = 0;
     const early = [
       'groom',
       'stop',
@@ -177,7 +203,10 @@ class Battle {
     this.intro = null;
     this.cycle++;
     const speed = 1 - (this.level - 1) * 0.026;
-    this.begin('cruise', first ? 1.95 : rand(0.82, 1.23) * speed);
+    this.begin(
+      'cruise',
+      first ? (this.normal ? 2.35 : 1.95) : (this.normal ? rand(1.08, 1.54) : rand(0.82, 1.23)) * speed,
+    );
     this.tx = first ? 0.54 : rand(0.18, 0.82);
     this.ty = rand(0.31, 0.65);
     if (!first && Math.abs(this.tx - this.x) < 0.21)
@@ -201,6 +230,10 @@ class Battle {
         this.tx = clamp(this.aim.x, 0.29, 0.71);
         this.ty = clamp(this.aim.y, 0.35, 0.61);
         break;
+    }
+    if (this.personality.id === 'shy' && !['bite', 'ear', 'circle', 'fake'].includes(this.act)) {
+      this.tx = this.x < 0.5 ? 0.86 : 0.14;
+      if (this.act !== 'groom') this.ty = Math.random() < 0.5 ? 0.31 : 0.67;
     }
     this.bend = (this.ty > 0.55 ? -1 : 1) * rand(0.085, 0.19);
     this.facing = this.tx > this.x ? 1 : -1;
@@ -232,6 +265,7 @@ class Battle {
       this.fakeRun = 0;
     }
     if (this.cycle === 1) win = 0.8;
+    if (this.normal) win *= act === 'bite' ? 0.92 : 0.77;
     this.wind = wind;
     this.window = win * factor;
     this.begin(act, this.wind + this.window);
@@ -245,6 +279,10 @@ class Battle {
     if (act === 'launch') this.facing = this.dir;
   }
   move() {
+    if (this.state === 'skit' || this.state === 'bait') {
+      this.director.move();
+      return;
+    }
     const p = this.progress,
       q = clamp(this.t / this.wind),
       s = smooth(q);
@@ -311,18 +349,27 @@ class Battle {
         break;
       case 'taunt':
       case 'graze': {
-        const r = smooth(p * 2.55);
+        // Finish the loop before the laugh. A racket aimed at the laughing
+        // bug should still land there after the swing's windup.
+        const counterable = this.state === 'taunt' && this.normal;
+        const flight = counterable ? clamp(this.t / this.wind) : p;
+        const r = smooth(flight * 2.55);
         x = mix(this.sx, this.tx, r);
-        y = mix(this.sy, this.ty, r) - Math.sin(p * Math.PI) * 0.09;
+        y = mix(this.sy, this.ty, r) - Math.sin(flight * Math.PI) * 0.09;
         z = mix(this.sz, 0.57, r);
         angle = (this.roll ? tau * r : 0) + Math.sin(p * tau * 2) * 0.27;
         if (this.loop) {
-          const a = smooth((p - 0.19) / 0.73) * tau;
+          const a = smooth((flight - 0.19) / 0.73) * tau;
           x += Math.sin(a) * 0.103;
           y -= (1 - Math.cos(a)) * 0.071;
           angle += 0.47 * Math.sin(a);
         }
         scale = mix(this.startScale, 1.28, r);
+        if (counterable && this.t >= this.wind) {
+          this.open = true;
+          z = this.height(y);
+          angle = Math.sin(p * tau * 2) * 0.12;
+        }
         break;
       }
       case 'face': {
@@ -369,6 +416,7 @@ class Battle {
       if (next !== this.level) {
         this.level = next;
         this.intro = signature[next - 1];
+        this.plan = [];
         this.emit('level');
         this.sound('level');
       }
@@ -376,7 +424,7 @@ class Battle {
       this.y = rand(0.29, 0.55);
       this.scale = 0.38;
     }
-    if (this.state === 'fake') {
+    if (this.asleep) {
       this.act = 'launch';
       this.perform();
       return;
@@ -394,10 +442,11 @@ class Battle {
       age: 0,
       tilt: this.tilt,
       beganOpen: this.open,
-      fake: this.state === 'fake' && !this.open,
+      fake: this.asleep && !this.open,
       cooldown: this.gear.cool,
       landed: false,
     };
+    this.director.onSwing();
     this.stats.shots++;
     this.sound('swing');
     return true;
@@ -413,7 +462,15 @@ class Battle {
     this.nextFace--;
     const face = this.nextFace <= 0;
     if (face) this.nextFace = Math.floor(rand(24, 32));
-    this.begin(face ? 'face' : graze ? 'graze' : 'taunt', face ? 1.62 : graze ? 0.61 : 1.03);
+    if (this.director.onMiss(fooled, graze, face)) return;
+    this.begin(
+      face ? 'face' : graze ? 'graze' : 'taunt',
+      face ? 1.62 : graze ? 0.61 : this.normal ? 1.36 : 1.03,
+    );
+    if (this.state === 'taunt' && this.normal) {
+      this.wind = fooled ? 0.92 : 0.76;
+      this.window = this.duration - this.wind;
+    }
     this.facing = this.x > 0.5 ? -1 : 1;
     this.roll = fooled || Math.random() > 0.62;
     this.loop = !this.roll && !graze && Math.random() < 0.5;
@@ -443,7 +500,11 @@ class Battle {
     const eligible = this.open && sameLayer && !blocked;
     if (eligible && near) {
       const bite = this.state === 'bite',
-        read = this.state === 'fake';
+        read = this.asleep;
+      const created = this.state === 'bait' && this.director.initiated;
+      const counter =
+        this.normal && (this.state === 'taunt' || (this.state === 'skit' && this.director.counter));
+      this.director.onHit();
       const s = this.stats;
       this.combo = this.remainingCombo && this.combo ? this.combo + 1 : 1;
       this.lastHit = this.elapsed;
@@ -451,13 +512,29 @@ class Battle {
       this.nextFace = Math.floor(rand(24, 32));
       this.fakeRun = 0;
       const multiple = [0, 1, 1.2, 1.5, 2][Math.min(this.combo, 4)];
-      const points = Math.round(100 * multiple) + (bite ? 75 : read ? 50 : 0);
+      const points =
+        Math.round(100 * multiple) + (bite ? 75 : read ? 50 : 0) + (created ? 80 : counter ? 40 : 0);
+      if (created) s.created++;
+      if (counter) s.counters++;
       s.score += points;
       s.best = Math.max(s.best, this.combo);
       s.hits++;
       if (bite) s.interrupts++;
       if (read) s.reads++;
-      this.message((bite ? '打断叮咬！' : read ? '看穿演技！' : '啪！') + ' +' + points, 0.9);
+      this.message(
+        (bite
+          ? '打断叮咬！'
+          : read
+            ? '看穿演技！'
+            : created
+              ? '诱招成功！'
+              : counter
+                ? '反手一拍！'
+                : '啪！') +
+          ' +' +
+          points,
+        0.9,
+      );
       this.begin('hit', 0.42);
       a.outcome = 'hit';
       a.cooldown = 0.32;
@@ -497,11 +574,21 @@ class Battle {
     if (a && !a.landed && a.age >= a.delay) this.contact();
     if (a && a.landed && a.age - a.delay >= a.cooldown) this.shot = null;
     if (this.t >= this.duration && !holding) this.finishState();
+    this.director.observe(dt);
     const arm =
       this.state === 'bite' || (this.state === 'cruise' && this.act === 'bite' && this.progress > 0.48);
     this.arm = clamp(this.arm + (arm ? dt * 3.9 : -dt * 3.35));
   }
   get guidance() {
+    if (this.normal) {
+      if (this.state === 'hit' || this.state === 'skit' || this.state === 'face') return '';
+      if (this.state === 'taunt') return '它笑弯了腰，翅膀就扇不动了';
+      if (this.state === 'bite' || (this.state === 'cruise' && this.act === 'bite' && this.progress > 0.48))
+        return '当心！它要下嘴了';
+      if (this.asleep) return this.state === 'bait' ? '移开拍影，等它睁眼偷看' : '装死时别动，盯着它的眼睛';
+      return this.state === 'bait' ? this.personality.tell : this.personality.tactic;
+    }
+    if (this.state === 'skit' && !this.open) return '';
     if (this.open) return { fake: '睁眼了，拍！', bite: '快拍！打断叮咬' }[this.state] || '现在拍！';
     if (this.state === 'fake') return '它在装死，等它睁眼';
     if (this.state === 'ear') return '先别拍，等它停住';

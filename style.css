@@ -853,3 +853,432 @@ h1 {
     width: 8rem;
   }
 }
+
+/* Two independent choices: species and play style. */
+#best span {
+  font-size: 1.8rem;
+  border-left: 0.22rem solid #e3c18b;
+  padding-left: 1.2rem;
+}
+#best span::after {
+  content: '';
+  display: inline-block;
+  width: 0.62rem;
+  height: 0.62rem;
+  transform: rotate(45deg);
+  border: solid var(--ink);
+  border-width: 0.28rem 0.28rem 0 0;
+  margin: 0 0 0.18rem 0.64rem;
+}
+#difficulty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem;
+  background: #462419;
+  border: var(--stroke) solid var(--ink);
+  border-radius: 4rem;
+  box-shadow: 0 0.37rem #4e220f57;
+  margin-bottom: 2.83rem;
+  gap: 0.35rem;
+}
+#difficulty button {
+  padding: 0 1.85rem 0.18rem;
+  height: 4.2rem;
+  border-radius: 4rem;
+  gap: 0.95rem;
+  background: transparent;
+  border: none;
+  color: #ffefcf;
+  font-size: 2rem;
+}
+#difficulty small {
+  font-size: 1.42rem;
+  opacity: 0.84;
+  letter-spacing: 0.03em;
+}
+#difficulty button[aria-pressed='true'] {
+  color: #361806;
+  background: #fff7df;
+  box-shadow: inset 0 -0.29rem #efce97;
+}
+#difficulty button[aria-pressed='true'] small {
+  color: #a65320;
+}
+#difficulty button:hover {
+  transform: scale(1.015);
+}
+@media (min-aspect-ratio: 1/1) {
+  h1 {
+    width: min(74rem, 68vw);
+  }
+  .modes {
+    margin: 3.6rem 0 2.15rem;
+  }
+  .center {
+    inset: 0 0 1%;
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  .modes {
+    margin: 5rem 0 2.7rem;
+  }
+  #difficulty button {
+    height: 5.25rem;
+    padding: 0 2rem 0.24rem;
+    font-size: 2.35rem;
+  }
+  #difficulty small {
+    font-size: 1.77rem;
+  }
+  #difficulty {
+    margin-bottom: 4rem;
+  }
+}
+@media (min-aspect-ratio: 7/10) and (max-aspect-ratio: 1/1) {
+  h1 {
+    width: 62dvh;
+  }
+  .modes {
+    margin: 3.65rem 0 2rem;
+  }
+  #difficulty {
+    margin-bottom: 2.7rem;
+  }
+}
+#character,
+#restart {
+  position: absolute;
+  top: calc(max(2.8rem, env(safe-area-inset-top)) + 8.35rem);
+  border-radius: 4rem;
+  font-size: 1.8rem;
+  align-items: center;
+  display: flex;
+}
+#character {
+  left: var(--gap);
+  padding: 0.58rem 1.46rem 0.72rem;
+  background: #381b0fee;
+  color: #fff7df;
+  gap: 1rem;
+}
+#character b {
+  color: #ffe05e;
+}
+#restart {
+  right: var(--gap);
+  padding: 0.58rem 1.5rem 0.92rem;
+  gap: 0.53rem;
+}
+#restart i {
+  width: 2rem;
+  height: 2rem;
+}
+#restart.callout {
+  background: #ffcb2d;
+  animation: beckon 0.55s ease-in-out infinite alternate;
+}
+@keyframes beckon {
+  to {
+    transform: scale(1.12) rotate(-5deg);
+  }
+}
+#streak {
+  top: 16.2rem;
+}
+@media (max-aspect-ratio: 1/1) {
+  #character {
+    top: calc(max(3.2rem, env(safe-area-inset-top)) + 8rem);
+    left: calc(var(--gap) + 10.6rem);
+  }
+  #stage {
+    top: 8rem;
+  }
+  #restart {
+    top: calc(max(3.2rem, env(safe-area-inset-top)) + 8rem);
+    font-size: 2rem;
+  }
+  #streak {
+    top: 17.5rem;
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  #character,
+  #restart {
+    top: 12.7rem;
+    font-size: 2.45rem;
+  }
+  #streak {
+    top: 20rem;
+  }
+  #best span {
+    font-size: 2.25rem;
+  }
+  #difficulty button {
+    height: 5rem;
+    font-size: 2.6rem;
+  }
+  #difficulty small {
+    font-size: 2rem;
+  }
+}
+#sheet.board,
+#sheet.traits {
+  width: 55rem;
+}
+#sheet.traits .tip {
+  padding: 0.6rem 0;
+}
+#sheet.traits .tip canvas {
+  width: 8.4rem;
+}
+#sheet.traits .tip > div {
+  font-size: max(13px, 1.92rem);
+}
+#sheet.traits .tip p {
+  font-size: max(12px, 1.68rem);
+}
+#playerName {
+  border: 2px solid #ba8d54;
+  color: var(--ink);
+  width: 61%;
+  background: #fffefa;
+  border-radius: 1.3rem;
+  height: 4.7rem;
+  padding: 0.35rem 1.45rem;
+  font: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#sheet.result h2 {
+  margin-bottom: 0.7rem !important;
+}
+.result .stats {
+  margin: 1.4rem 0 1rem;
+  gap: 0.28rem 3rem;
+}
+.result .report {
+  margin-bottom: 1.1rem;
+}
+.result-links,
+.share-tools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  margin-bottom: 2.4rem;
+}
+.result-links button,
+.share-tools button,
+#boardFooter button {
+  border-radius: 4rem;
+  font-size: max(13px, 1.95rem);
+  height: 5.65rem;
+  padding: 0 1.8rem 0.4rem;
+}
+.result-links svg {
+  width: 2.65rem;
+  height: 2.65rem;
+}
+#sheet .actions .gold {
+  margin: 0;
+}
+#sheet.help .actions {
+  margin-top: 1rem;
+}
+.board-head,
+.filters,
+.board-tabs,
+#boardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.board-head {
+  margin-bottom: 1.6rem;
+}
+.board-head small {
+  color: #965524;
+}
+.board-tabs {
+  padding: 0.32rem;
+  background: var(--ink);
+  border-radius: 3rem;
+  gap: 0.35rem;
+}
+.filters .board-tabs {
+  flex: 1;
+}
+.board-tabs button {
+  border: 0;
+  background: transparent;
+  color: #fff7e5;
+  border-radius: 3rem;
+  font-size: max(13px, 1.8rem);
+  padding: 0.56rem 1.64rem 0.7rem;
+  flex: 1;
+}
+.board-tabs button[aria-pressed='true'] {
+  background: #ffda46;
+  color: var(--ink);
+  box-shadow: inset 0 -0.3rem #ffb10d;
+}
+#ranking {
+  margin: 1.8rem 0 1rem;
+  min-height: 17rem;
+}
+#ranking canvas {
+  display: block;
+  margin: 4rem auto 0;
+  width: 14rem;
+}
+#ranking p {
+  margin-top: 0.6rem;
+}
+.entry {
+  display: grid;
+  gap: 1.05rem;
+  grid-template-columns: 3.5rem 1fr 8.5rem 8.2rem;
+  align-items: center;
+  text-align: left;
+  border-bottom: 0.16rem dashed #e8c088;
+  padding: 0.66rem 0.48rem;
+}
+.place,
+.scoreNum {
+  font:
+    2.5rem/1.1 Digits,
+    sans-serif;
+  text-align: right;
+}
+.place {
+  font-size: 2.1rem;
+  text-align: center;
+  border-radius: 2rem;
+  line-height: 3.1rem;
+}
+.entry:nth-child(1) .place {
+  background: #ffce19;
+}
+.entry:nth-child(2) .place {
+  background: #ccd9e4;
+}
+.entry:nth-child(3) .place {
+  background: #ec9c5e;
+}
+.entry .player {
+  font-size: max(13px, 1.8rem);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.when {
+  font-size: 1.6rem;
+  color: #966445;
+  text-align: right;
+}
+.entry.mine {
+  background: #ffe890;
+}
+#boardFooter {
+  font-size: max(12px, 1.6rem);
+  color: #845334;
+  text-align: left;
+  margin-top: 1.65rem;
+}
+#boardFooter button {
+  color: var(--ink);
+}
+#sheet.share {
+  width: 51rem;
+  padding-bottom: 2rem;
+}
+#poster canvas {
+  width: min(100%, 43dvh);
+  display: block;
+  margin: auto;
+  border: 0.3rem solid var(--ink);
+  border-radius: 1.8rem;
+}
+.share-tools {
+  margin: 2.15rem 0 1rem;
+  flex-wrap: wrap;
+}
+.share-tools button {
+  font-size: max(13px, 1.76rem);
+  padding: 0 1.5rem 0.3rem;
+}
+#sheet.share .gold {
+  min-width: 0;
+  font-size: max(13px, 1.76rem);
+  margin: 0;
+  border-width: var(--stroke);
+}
+#shareNote {
+  font-size: 1.7rem;
+  min-height: 2rem;
+  color: #7c4b2d;
+}
+#shareNote textarea {
+  width: 100%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#sheet.restart p {
+  margin: 2rem auto 3.5rem;
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  #sheet.result {
+    padding-top: 1.1rem;
+  }
+  #sheet.result .stats {
+    margin: 0.6rem 0;
+  }
+  .report canvas {
+    width: 7.4rem;
+  }
+  .result .total {
+    font-size: 6rem;
+  }
+  .result-links button,
+  .share-tools button {
+    height: 7.4rem;
+  }
+  #sheet.share,
+  #sheet.board,
+  #sheet.traits {
+    width: 82rem;
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  #streak:not([hidden]) ~ #level,
+  #streak:not([hidden]) ~ #feedback {
+    top: max(24rem, 21%);
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  #sheet.result {
+    width: 90rem;
+  }
+  #sheet.result .report {
+    margin: 1.5rem 0;
+  }
+}
+#hud.point-score #character,
+#hud.point-score #streak {
+  visibility: hidden;
+}
+#hud.point-score .score {
+  background: #ffda40;
+}
+@media (max-aspect-ratio: 1/1) {
+  #hud.point-score #stage {
+    visibility: hidden;
+  }
+}
+@media (max-height: 360px) and (orientation: landscape) {
+  #sheet.help .actions {
+    grid-column: span 2;
+  }
+}

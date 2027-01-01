@@ -190,7 +190,7 @@ class Stage {
       h = fs * 2.22;
     const bx = g.x * this.w,
       by = g.y * this.h,
-      up = by - h - g.size * 0.5 > this.h * 0.14;
+      up = !g.director.pointTarget && by - h - g.size * 0.5 > this.h * 0.14;
     const x = clamp(bx - w / 2 + g.facing * g.size * 0.3, 7, this.w - w - 7);
     const y = clamp(up ? by - g.size * 0.52 - h : by + g.size * 0.48, 8, this.h - h - 8);
     const tx = clamp(bx - x, w * 0.24, w * 0.76);
@@ -220,7 +220,7 @@ class Stage {
       u = g.u;
     c.save();
     c.translate(x, y);
-    if (g.open) {
+    if (g.open && !g.normal) {
       const r = u * (0.63 + 0.045 * Math.sin(g.t * 18));
       const halo = c.createRadialGradient(0, 0, r * 0.18, 0, 0, r * 1.46);
       halo.addColorStop(0, '#ffffaadc');
@@ -236,7 +236,7 @@ class Stage {
         const a = (i * Math.PI) / 2 + g.t * 1.1;
         sparkle(c, Math.cos(a) * r * 1.08, Math.sin(a) * r * 1.08, u * 0.112, '#fff063', cocoa);
       }
-    } else if (g.state === 'fake') {
+    } else if (g.asleep && !g.open) {
       c.fillStyle = '#fffdf0';
       c.strokeStyle = cocoa;
       c.textAlign = 'center';
@@ -253,7 +253,10 @@ class Stage {
         c.globalAlpha = 1;
         sparkle(c, -u * 0.29, -u * 0.26, u * 0.14, '#fff', cocoa);
       }
-    } else if (g.state === 'bite' || (g.state === 'cruise' && g.act === 'bite' && g.progress > 0.69)) {
+    } else if (
+      (!g.open && g.state === 'bite') ||
+      (g.state === 'cruise' && g.act === 'bite' && g.progress > 0.69)
+    ) {
       c.rotate(0.28);
       c.font = u * 0.46 + 'px Digits';
       c.fillStyle = '#ff5028';
@@ -264,12 +267,58 @@ class Stage {
     }
     c.restore();
   }
+  drawGesture(g, x, y) {
+    const c = this.c,
+      u = g.u,
+      target = g.director.pointTarget;
+    if (target && g.pose === 'point' && g.t > 0.46) {
+      // Use the actual control's bounds so the gesture follows safe-area insets.
+      if (this.lastTarget !== target || this.anchorWidth !== this.w || this.anchorHeight !== this.h) {
+        this.anchor = document.getElementById(target).getBoundingClientRect();
+        this.anchorWidth = this.w;
+        this.anchorHeight = this.h;
+      }
+      this.lastTarget = target;
+      const dx = this.anchor.left + this.anchor.width * 0.5 - x,
+        dy = this.anchor.bottom + u * 0.12 - y;
+      const span = Math.hypot(dx, dy);
+      const start = g.size * 0.52;
+      if (span < start + u * 0.2) return;
+      c.save();
+      c.translate(x, y);
+      c.rotate(Math.atan2(dy, dx));
+      const end = mix(start, span, smooth((g.t - 0.46) / 0.19));
+      c.globalAlpha = clamp((g.t - 0.46) * 10);
+      for (let px = start; px < end - u * 0.13; px += u * 0.15)
+        oval(c, px, 0, u * 0.039, u * 0.039, '#ffda40', cocoa, u * 0.022);
+      c.translate(end, 0);
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(-u * 0.15, -u * 0.1);
+      c.lineTo(-u * 0.12, 0);
+      c.lineTo(-u * 0.15, u * 0.1);
+      c.closePath();
+      paint(c, '#ffce1f', cocoa, u * 0.032);
+      c.restore();
+    } else this.lastTarget = '';
+    if (g.pose === 'dance' || g.pose === 'bow') {
+      c.save();
+      for (let i = 0; i < 8; i++) {
+        const a = (g.t * 1.35 + i * 0.341) % 1;
+        c.globalAlpha = Math.sin(Math.PI * a);
+        const dx = (i % 2 ? -1 : 1) * (0.54 + 0.32 * a),
+          dy = (i % 4 < 2 ? -0.28 : 0.4) - 0.26 * a;
+        sparkle(c, x + u * dx, y + u * dy, u * (i % 3 ? 0.055 : 0.115), i % 3 ? '#ff7660' : '#fff369', cocoa);
+      }
+      c.restore();
+    }
+  }
   drawActor(g) {
     const c = this.c,
       u = g.u,
       x = g.x * this.w,
       y = g.y * this.h;
-    const flat = g.state === 'hit' || g.state === 'fake' || g.state === 'groom';
+    const flat = g.state === 'hit' || g.asleep || g.pose === 'groom';
     c.save();
     const sx = x + (flat ? 0.04 : 0.24) * u,
       sy = y + (flat ? 0.26 : 0.41) * u;
@@ -281,7 +330,12 @@ class Stage {
     shade.addColorStop(1, '#41230600');
     oval(c, 0, 0, shadow, shadow, shade);
     c.restore();
-    if (g.state === 'circle' || g.state === 'launch' || g.state === 'feint') {
+    if (
+      g.state === 'circle' ||
+      (g.state === 'bait' && !g.open && ['hot', 'shy'].includes(g.director.action)) ||
+      g.state === 'launch' ||
+      g.state === 'feint'
+    ) {
       if (this.prevState !== g.state) this.trail = [];
       this.trail.push({ x, y });
       if (this.trail.length > 24) this.trail.shift();
@@ -293,12 +347,13 @@ class Stage {
       c.restore();
     }
     this.prevState = g.state;
+    this.drawGesture(g, x, y);
     this.drawMark(g, x, y);
     c.save();
     c.translate(x, y);
     c.rotate(g.angle);
     if (g.state === 'stop' && !g.open) c.scale(1, 1 - 0.25 * Math.sin(g.progress * Math.PI));
-    if (g.state === 'fake' && !g.open) c.scale(1, 1 + 0.055 * Math.sin(g.t * 7));
+    if (g.asleep && !g.open) c.scale(1, 1 + 0.055 * Math.sin(g.t * 7));
     drawBug(c, {
       x: 0,
       y: 0,
@@ -318,6 +373,7 @@ class Stage {
       x = g.aim.x * this.w,
       y = g.aim.y * this.h;
     drawSwatter(c, { x, y, width: g.radius * 2, type: g.type, angle: -0.25, tilt: g.tilt, shadow: true });
+    if (g.normal) return;
     c.save();
     c.translate(x, y);
     c.scale(1, g.tilt);
@@ -434,7 +490,9 @@ class Stage {
       });
     }
     this.aim(g);
-    const inFront = ['face', 'ear', 'taunt', 'graze'].includes(g.state) || (g.state === 'hit' && g.t > 0.115);
+    const inFront =
+      ['face', 'ear', 'taunt', 'graze', 'skit', 'bait'].includes(g.state) ||
+      (g.state === 'hit' && g.t > 0.115);
     if (!inFront) this.drawActor(g);
     this.swatter(g);
     if (inFront) this.drawActor(g);

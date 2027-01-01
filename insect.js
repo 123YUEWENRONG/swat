@@ -34,13 +34,27 @@
       groom = pose === 'groom' || pose === 'result';
     const face = pose === 'face',
       tease = pose === 'taunt' || pose === 'ear' || face;
+    const point = pose === 'point',
+      dance = pose === 'dance',
+      laugh = pose === 'laugh',
+      yawn = pose === 'yawn',
+      bow = pose === 'bow',
+      rage = pose === 'rage',
+      scared = pose === 'scared',
+      dizzy = pose === 'dizzy';
     const bite = pose === 'bite',
-      rush = pose === 'launch' || pose === 'feint';
+      rush = pose === 'launch' || pose === 'feint' || rage;
     const p = Math.min(1, Math.max(0, progress));
     if (still) t = 0;
     const jitter = wave(t, 16),
       idle = wave(t, 1.9),
       flutter = wave(t, 13.5);
+    // Alternate the arms and feet in a quick snap, with a longer hold on each beat.
+    const strut = dance ? Math.tanh(2.5 * wave(t, 1.72)) : 0;
+    const bend = bow ? Math.sin(Math.PI * p) ** 0.62 : 0;
+    const gape = yawn ? Math.sin(Math.PI * p) ** 0.55 : 0;
+    const cackle = laugh ? wave(t, 5.8) : 0;
+    const jab = point ? (1 + wave(t, 2.6)) / 2 : 0;
     const tucked = sleep || wake || pose === 'stop',
       relax = sleep ? 1 : wake ? 1 - p : 0;
     const kick = wave(t, tease ? 4.2 : 2.3) * (sleep ? 0.2 : 1);
@@ -55,6 +69,9 @@
     c.save();
     c.translate(x, y);
     c.scale((facing === 1 ? -1 : 1) * scale, scale * squash);
+    if (scared) c.translate(5 * jitter, 3 * flutter);
+    if (dance) c.translate(-11 * strut, -8 * Math.abs(strut));
+    if (bow) c.rotate(-0.41 * bend);
     c.translate(fly ? -178 : -160, -136);
     c.lineCap = 'round';
     c.lineJoin = 'round';
@@ -97,6 +114,19 @@
       stops.forEach((v, i) => g.addColorStop(i / (stops.length - 1), v));
       return g;
     }
+    function drop(cx, cy, a, s) {
+      at(cx, cy, a, s);
+      draw('M0 -21Q10 -7 11 2A11 12 0 1 1 -11 2Q-9 -6 0 -21Z',
+        grad(0, -20, 0, 14, '#bffeff', '#41ccff', '#2083ea'), ink, 3.5);
+      oval(-4, -1, 3.2, 5.3, white, null, 0, 0.24);
+      done();
+    }
+    function star(cx, cy, a, s) {
+      at(cx, cy, a, s);
+      draw('M0 -22L7 -8L22 -7L11 5L14 20L0 13L-14 20L-11 5L-22 -7L-7 -8Z',
+        grad(0, -19, 0, 16, '#fffaba', '#ffe22c', '#ff930a'), ink, 4.5);
+      done();
+    }
 
     // Each wing has an independently turning leading edge and translucent veins.
     function wing(a, sx, sy, back) {
@@ -111,8 +141,8 @@
       oval(37, -43, 4.8, 3.4, '#fff', null, 0, -0.65);
       done();
     }
-    const beat = still || sleep || hit ? 0 : flutter * (groom || bite ? 0.065 : 0.19);
-    const fold = relax + (groom || bite ? 0.52 : 0);
+    const beat = still || sleep || hit ? 0 : flutter * (groom || bite || point || yawn ? 0.065 : 0.19);
+    const fold = relax + (groom || bite ? 0.52 : 0) + 0.67 * gape + 0.14 * strut;
     wing(-0.66 + beat + 0.65 * fold, 0.82 - 0.07 * fold, 0.78 - beat * 0.55, true);
 
     function leg(cx, cy, a, sx, sy, right) {
@@ -127,7 +157,17 @@
       const side = front ? 1 : -1,
         h = front ? 1 : 0.9,
         step = kick * (tucked ? 0.015 : 0.16);
-      if (hit) {
+      if (dizzy) {
+        leg(193, 153, -0.27 + side * (0.48 + step), 1.57, 1.34, true);
+        leg(180, 156, 0.44 + side * (0.45 - step), 1.28, 1.24, false);
+      } else if (dance) {
+        const lift = Math.max(side * strut, 0);
+        leg(206, 157, 0.1 - 0.47 * side - 0.42 * lift, 1.42, 1.4 - lift * 0.26, true);
+        leg(180, 162, 0.18 + 0.26 * side - 0.59 * lift, 0.9, 1.3 - 0.2 * lift, false);
+      } else if (bow) {
+        leg(201, 155, 0.3 + 0.19 * side + 0.39 * bend, 1.12, 1.2 + 0.36 * bend, true);
+        leg(179, 159, -0.29 + 0.17 * side + 0.35 * bend, 0.88, 1.21, false);
+      } else if (hit) {
         leg(front ? 181 : 176, 148, front ? 0.36 : 0.05, 1.64, 1.33, front);
         leg(front ? 194 : 161, 123, front ? -1.4 : 1.47, 1.4, 1.4, front);
       } else if (tucked) {
@@ -142,7 +182,8 @@
     legs(false);
 
     // Segmented abdomen swinging on its waist.
-    at(192, 136, hit ? 0.25 : 0.05 * idle + (bite ? -0.33 : sleep ? 0.22 : 0));
+    const tailLift = 0.22 * strut + 0.11 * cackle + (dizzy ? 0.28 * kick : 0);
+    at(192, 136, hit ? 0.25 : 0.05 * idle + tailLift + (bite ? -0.33 : sleep ? 0.22 : 0));
     if (fly) {
       draw(
         'M-8 -2C3 -33 56 -47 91 -26Q123 1 110 34C105 47 68 53 38 46Q-8 37 -8 -2Z',
@@ -178,17 +219,28 @@
       0.25,
     );
     legs(true);
-    if (!sleep && !hit && !groom && !bite && !still) {
+    if (!sleep && !hit && !groom && !bite && !still && !point && !yawn) {
       at(182, 125, beat);
       curve('M103 -43Q122 -55 127 -72M115 -39L124 -48', '#fffce9', 5);
       done();
     }
-    wing(0.06 + beat * 0.9 + 0.53 * fold, 1 - 0.13 * fold, 0.95 + beat * 0.6, false);
+    if (point) {
+      // The leading edge unfolds into a giant translucent pointing finger.
+      at(187, 128, -0.05 - 0.04 * jab, 0.92 + 0.08 * jab);
+      draw('M0 0Q-3 -39 25 -66Q41 -78 50 -64L103 -105C124 -119 138 -98 119 -83L86 -53Q111 -54 99 -32Q93 -23 84 -23Q91 -6 64 -5Q42 1 0 0Z',
+        grad(52, -110, 70, 0, '#f7ffff', '#a1f7ff', '#52b8e7'));
+      curve('M19 -12Q38 -30 45 -51M34 -19Q59 -39 77 -42M65 -12L83 -23', '#3396bf', 4);
+      curve('M69 -68L108 -98M16 -42Q25 -57 31 -58', white, 7);
+      done();
+    } else wing(0.06 + beat * 0.9 + 0.53 * fold, 1 - 0.13 * fold, 0.95 + beat * 0.6, false);
     // Light gloves keep hand gestures legible at a distance.
     function glove(cx, cy, a, style, flip, s = 1) {
       at(cx, cy, a, flip ? -s : s, s);
       const shade = grad(-7, -22, 5, 17, '#fff', '#fffdf2', '#cbc9da');
-      if (style === 'wave') {
+      if (style === 'point') {
+        draw('M-10 13Q-28 -1 -23 -17Q-19 -22 -12 -16L-10 -7L-8 -40Q-8 -51 0 -51Q9 -51 9 -40L8 -16Q14 -21 18 -12Q26 -13 24 -2Q22 10 10 15Z', shade, ink, 5.5);
+        curve('M-10 -7Q-1 -7 0 1M8 -16L7 -6M17 -11L16 -4', ink, 3.6);
+      } else if (style === 'wave') {
         draw(
           'M-13 11C-26 0 -31 -14 -25 -16Q-20 -20 -14 -10C-22 -34 -9 -37 -5 -14C-3 -44 12 -38 7 -10C16 -29 28 -24 18 -4Q16 8 6 13Z',
           shade,
@@ -231,12 +283,18 @@
       paint(null, null, ink, 8.5);
       glove(hx, hy, a, style, flip, s);
     }
-    if (hit || startle) arm(145, 141, 39, 164, 48, 102, -0.67, 'wave', false);
+    if (dance) arm(147, 145, 46, 185, 40, 136 + 51 * strut, -1.39 - 0.98 * strut, 'point', false, 1.13);
+    else if (dizzy) arm(150, 150, 96, 51, 34, 115 + 39 * kick, -0.9 + 0.38 * kick, 'wave', false);
+    else if (rage) arm(140, 136, 70, 174, 34, 124 + kick * 5, -1.47, 'fist', true, 1.48);
+    else if (bow) arm(169, 150, 249, 176, 278, 154, 1.3, 'rub', true);
+    else if (laugh) arm(173, 148, 111, 239, 148, 199 + cackle * 4, 1.17, 'rub', false, 1.02);
+    else if (yawn) arm(166, 149, 82, 162, 44, 78 - gape * 21, -0.67, 'wave', false);
+    else if (hit || startle || scared) arm(145, 141, 39, 164, 48, 102, -0.67, 'wave', false);
     else if (tease) arm(146, 151, 46, 181, 45, 139, -0.76, 'wave', false);
     else if (groom) arm(159, 157, 119, 222, 113, 198 - jitter * 7, -0.17, 'rub', true, 0.92);
     else if (!tucked) arm(160, 166, 142, 229, 119 - kick * 4, 209, -0.95, 'fist', true, 0.83);
 
-    const angle = sleep
+    let angle = sleep
       ? 0.18
       : wake
         ? 0.18 - p * 0.24
@@ -249,8 +307,23 @@
               : pose === 'stop'
                 ? 0.15
                 : -0.045 + idle * 0.041;
+    let nod = sleep ? 5 : 0;
+    if (bow) {
+      angle = -0.54 * bend;
+      nod = 18 * bend;
+    } else if (dance) angle = 0.24 * strut;
+    else if (laugh) {
+      angle = 0.24 + 0.13 * cackle;
+      nod = 8 * cackle;
+    } else if (yawn) {
+      angle = 0.43 * gape - 0.19 * p;
+      nod = 13 * p - 9 * gape;
+    } else if (point) angle = -0.15 - jab * 0.08;
+    else if (rage) angle = 0.17 + 0.045 * jitter;
+    else if (scared) angle = -0.1 + 0.08 * jitter;
+    else if (dizzy) angle = 0.34 * kick;
     const headScale = face ? 1.14 + 0.06 * idle : fly ? 1.05 : 1;
-    at(122, 126 + (sleep ? 5 : 0), angle, headScale);
+    at(122, 126 + nod, angle, headScale);
     // Feelers lag behind each change of direction.
     for (const side of [-1, 1]) {
       const s = side === -1 ? 0.92 : 1;
@@ -262,21 +335,32 @@
     }
     draw(
       'M-64 3C-67 -38 -36 -65 4 -65C42 -67 78 -38 77 3Q76 61 10 66C-32 67 -62 50 -64 3Z',
-      grad(-14, -71, 5, 59, fly ? '#349b9a' : '#736f88', '#423f59', '#2d293b', '#1c1a26'),
+      grad(-14, -71, 5, 59, rage ? '#ff7638' : fly ? '#349b9a' : '#736f88', rage ? '#b32628' : '#423f59', '#2d293b', '#1c1a26'),
       ink,
       7.4,
     );
     curve('M29 -54Q62 -43 67 -10', fly ? '#53e0d0' : '#9896ad', 5);
     if (fly) curve('M68 -22L78 -29M75 -8L83 -11M74 9L84 8', ink, 3.6);
-    const blink = !still && !startle && !wake && !face && t % 3.2 > 3.08;
+    const blink = !still && !startle && !wake && !face && !rage && !scared && !dizzy && !point && t % 3.2 > 3.08;
     function eye(right) {
       const closed =
         sleep ||
         blink ||
+        yawn ||
+        (bow && bend > 0.36) ||
+        (point && !right) ||
         (wake && !right && p < 0.72) ||
         ((pose === 'ear' || pose === 'taunt') && !right && p > 0.13 && p < 0.78);
-      const amp = (right ? 1.08 : 0.91) * (face ? 1.13 : startle ? 1.12 : 1);
+      const amp = (right ? 1.08 : 0.91) * (face ? 1.13 : startle || scared ? 1.12 : 1);
       at(right ? 17 : -41, right ? -12 : -11, right ? 0.16 : -0.13, amp);
+      if (laugh) {
+        at(0, 0, 0, right ? 1 : -1, 1);
+        curve('M20 -16L-14 1L21 10', ink, 17);
+        curve('M20 -18L-14 -1L21 9', white, 8);
+        done();
+        done();
+        return;
+      }
       if (closed) {
         oval(0, 3, 26, 20, '#19162355');
         curve('M-20 -1Q0 22 20 -1', ink, 12);
@@ -296,12 +380,19 @@
         0,
         r,
         35,
-        fly
+        fly && !dizzy
           ? grad(-9, -31, 11, 34, '#ffab5b', '#ff372c', '#b40938', '#690821')
           : grad(-10, -23, 12, 35, '#fffffc', '#fffef7', '#fffbec', '#e1d6cc'),
         ink,
         6,
       );
+      if (dizzy) {
+        at(0, 0, (right ? -1 : 1) * t * 8);
+        curve('M0 1C2 11 17 -3 4 -10C-17 -20 -24 16 -2 20C26 26 33 -12 13 -23', ink, 6.7);
+        done();
+        done();
+        return;
+      }
       if (fly) {
         for (let i = 0; i < 7; i++) {
           const a = 0.83 * Math.PI + i * 0.38;
@@ -310,10 +401,10 @@
         curve('M-19 -18Q-8 -30 8 -27', '#ffe5b8', 5);
       }
       at(
-        right ? -7 + 3 * idle : 5 + idle,
-        (startle ? 1 : bite ? 12 : 6) + (tease ? 1.8 * kick : 0),
+        point ? 11 + jab * 2 : right ? -7 + 3 * idle : 5 + idle,
+        (startle ? 1 : bite ? 12 : point ? -5 : 6) + (tease ? 1.8 * kick : 0),
         0,
-        startle ? 0.64 : face ? 1.13 : 1,
+        scared ? 0.49 : startle ? 0.64 : face ? 1.13 : 1,
       );
       oval(
         0,
@@ -328,9 +419,15 @@
       oval(7, 5, 3.2, 3.6, white);
       done();
       // The hooded brows give the resting expression a knowing squint.
-      if (!startle && !face) {
+      if (rage) {
+        at(0, 0, 0, right ? 1 : -1, 1);
+        color('M-31 1Q-22 -47 33 -30L11 -12L-31 4Z', '#d72a17');
+        draw('M-31 7L-36 -10Q4 -17 34 -44Q29 -13 -31 7Z', ink, ink, 4);
+        curve('M-28 10L1 -3', '#ff5e23', 3.8);
+        done();
+      } else if (!startle && !face && !scared) {
         at(0, 0, right ? -0.06 + idle * 0.048 : 0, right ? 1 : -1, 1);
-        if (groom || pose === 'ear' || wake) curve('M-27 -29Q-6 -51 20 -36', ink, 9);
+        if (groom || pose === 'ear' || wake || point) curve('M-27 -29Q-6 -51 20 -36', ink, 9);
         else {
           color('M-35 -14Q-26 -8 -10 -16Q7 -28 33 -20Q6 -48 -22 -31Z', fly ? '#b61632' : '#4b475c');
           draw('M-36 -19C-12 -11 7 -54 39 -23Q25 -47 -2 -38Q-25 -26 -36 -29Z', '#211c26', ink, 5);
@@ -342,13 +439,38 @@
     }
     eye(false);
     eye(true);
+    if (dance) {
+      const shades = grad(0, -27, 0, 15, '#5934a8', '#241d44', '#130e21');
+      draw('M-73 -27L-6 -25L-14 2Q-27 20 -55 10Q-70 6 -73 -27Z M-3 -25L64 -30Q58 13 32 13Q8 18 -3 -25Z', shades);
+      curve('M-76 -27L63 -30', ink, 9);
+      curve('M-48 -17L-59 -1M-34 -17L-47 2M33 -17L20 0M48 -16L34 2', '#92f8ff', 5);
+      star(53, -24, 0.2 * kick, 0.6);
+    }
     if (!sleep) {
       oval(50, 22, 11, 5.5, '#fa7865ad', null, 0, -0.22);
       oval(-50, 24, 8.3, 4.1, '#fa7865ad', null, 0, 0.12);
     }
 
     if (sleep) oval(-3, 38, 8, 5 + idle * 2, '#120e18');
-    else if (startle || bite) {
+    else if (laugh) {
+      at(4, 29, 0, 1, 1 + 0.13 * cackle);
+      draw('M-39 -21Q-4 -6 37 -23C35 49 -34 51 -39 -21Z', '#490e23', ink, 5);
+      color('M-35 -16Q-5 -6 33 -19L30 -6Q-1 3 -31 -5Z', white);
+      color('M-21 20Q1 0 21 19Q-1 36 -21 20Z', '#ff6372');
+      done();
+    } else if (yawn) {
+      at(4, 28, 0, 0.48 + 0.6 * gape);
+      oval(0, 0, 24, 33, '#4c112e', ink, 5.5);
+      oval(0, 19, 15, 9, '#ff7088');
+      curve('M-9 -22Q1 -28 11 -22', white, 5.5);
+      done();
+    } else if (scared || rage) {
+      draw('M-25 45Q-13 24 14 25Q33 25 38 49L-25 48Z', white, ink, 5.5);
+      curve('M-19 42L31 39M-5 31L-2 46M14 27L16 45', ink, 3);
+    } else if (dizzy) {
+      curve('M-22 42Q-14 28 -3 40T16 39Q23 31 33 42', ink, 12);
+      curve('M-22 42Q-14 28 -3 40T16 39Q23 31 33 42', white, 5.5);
+    } else if (startle || bite) {
       oval(0, 39, 14, 16, '#200e14', '#110e17', 4);
       oval(-1, 46, 9, 5.3, '#ff666b');
     } else if (tease || hit) {
@@ -374,7 +496,8 @@
       oval(-25, 27, 11, 8, '#383246', ink, 4.5, -0.3);
       oval(-28, 24, 4.5, 2.1, '#8d8d9d');
     } else {
-      at(-28, 24, bite ? -0.31 : sleep ? -0.26 : 0, face ? 0.84 : 1);
+      const noseAngle = bite ? -0.31 : sleep ? -0.26 : rage ? 0.29 : laugh ? 0.21 : bow ? bend * 0.33 : 0;
+      at(-28, 24, noseAngle, face ? 0.84 : 1);
       draw('M3 6Q-37 24 -87 39Q-54 21 -5 -7Z', '#464157', ink, 5);
       color('M-11 0L-62 28L-9 4Z', '#bbb6cf');
       oval(-2, -1, 10, 8, '#383447', ink, 4.5, -0.45);
@@ -468,8 +591,44 @@
       }
       done();
     }
+    if (laugh) {
+      for (const side of [-1, 1]) {
+        const distance = (t * 3 + (side === 1 ? 0.4 : 0)) % 1;
+        drop(-6 + side * 54, 7, -side * 0.24, 0.84);
+        drop(-4 + side * (73 + 28 * distance), -6 + distance * distance * 37, -side * 1.17, 0.93 - 0.2 * distance);
+      }
+    } else if (scared) {
+      drop(60, -31 + kick * 5, -0.24, 1.18);
+      drop(81, -54 + jitter * 4, -2.47, 0.89);
+      drop(-72, -41 + idle * 5, 2.43, 0.82);
+    } else if (rage) {
+      // The red anger mark and white puffs remain visible over darker backgrounds.
+      const mark = 'M43 -36Q51 -27 42 -19M64 -39Q55 -29 64 -21M44 -40Q54 -32 60 -43M46 -16Q53 -26 63 -15';
+      curve(mark, ink, 10);
+      curve(mark, '#ff4e34', 5.5);
+      for (const side of [-1, 1]) {
+        const puff = (t * 3 + (side === 1 ? 0.5 : 0)) % 1;
+        at(4 + side * (59 + 13 * puff), -19 - puff * 13, side * 0.4, side * (0.85 + puff * 0.23), 1);
+        draw('M0 0L6 -21C-7 -20 -8 -40 5 -41C2 -59 29 -65 33 -48C53 -46 50 -19 34 -21Q35 -11 20 -14Z', white, ink, 4);
+        curve('M26 -23Q37 -24 38 -33', '#bfc9dc', 4);
+        done();
+      }
+    } else if (dizzy) {
+      for (let i = 0; i < 3; i++) {
+        const a = t * 5 + (TAU * i) / 3;
+        star(94 * Math.cos(a), -71 - 23 * Math.sin(a), a, 0.74 + 0.18 * Math.cos(a));
+      }
+    }
     done();
-    if (hit || startle) arm(194, 162, 259, 214, 259, 144, 0.49, 'wave', true);
+    if (point) arm(181, 164, 213, 194, 235 + 13 * jab, 146 - jab * 12, 0.78 - 0.1 * jab, 'point', true, 1.4);
+    else if (dance) arm(185, 160, 233, 184, 256, 142 - strut * 48, 1.46 - strut * 0.82, 'point', true, 1.16);
+    else if (laugh) arm(186, 143, 253, 214, 181, 195 + cackle * 6, -1.45, 'rub', true, 1.18);
+    else if (yawn) arm(186, 158, 198, 236, 132, 198 - 19 * gape, -0.39, 'rub', false, 1.15);
+    else if (bow) arm(186, 157, 247, 218, 176, 186, -0.69, 'rub', false, 1.14);
+    else if (rage) arm(179, 166, 150, 235, 92, 208 + kick * 8, -1.32, 'fist', false, 1.54);
+    else if (scared) arm(186, 163, 211, 227, 145 + 5 * jitter, 181 + 3 * flutter, -0.36, 'wave', true, 1.04);
+    else if (dizzy) arm(193, 162, 209, 240, 253, 182 + 27 * idle, 1.6 + 0.37 * idle, 'wave', true);
+    else if (hit || startle) arm(194, 162, 259, 214, 259, 144, 0.49, 'wave', true);
     else if (pose === 'ear')
       arm(188, 163, 218, 196, 181, 166 + kick * 2, 0.34 + kick * 0.14, 'wave', true, 1.08);
     else if (tease)

@@ -2,6 +2,8 @@
 const $ = (selector) => document.querySelector(selector),
   $$ = (selector) => Array.from(document.querySelectorAll(selector));
 const icons = {
+  again: '<path d="M9 18A17 17 0 1 1 8 32M8 5V19H22" stroke-width="6" fill="none"/>',
+  share: '<path d="M24 28V5M14 15 24 5 34 15M12 22H6V42H42V22H36" stroke-width="5.5" fill="none"/>',
   trophy:
     '<path d="M9 12H3Q3 27 16 28M39 12h6q0 15-13 16" fill="#ffc21a" stroke-width="3.9"/><path fill="#ec881a" d="M21 27h6l1 8 7 2v5H13v-5l7-2Z"/><rect x="11" y="38" width="26" height="6" rx="2" fill="#b65a21"/><path d="M9 6H39Q39 31 24 32Q9 31 9 6" fill="#ffbf13"/><path d="M10 6h24q-1 18-13 21Q12 26 10 6" fill="#ffdf34" stroke="none"/><path d="m24 10 2.8 5 5.6 1-4 4 .8 5.5-5.2-2.6-5.2 2.6.8-5.5-4-4 5.6-1Z" fill="#fff8c6" stroke="#e1830c" stroke-width="1.6"/><rect x="7" y="4" width="34" height="5" rx="2.5" fill="#ffdf35"/><path d="M13 6h8" stroke="white" stroke-width="2"/>',
   star: '<path fill="#ffcb18" d="M22 4q2-3 4 0l6.1 11 12 2q3 1 1 4l-9 9 1.8 12q0 3-3 2L24 38l-11 6q-3 1-3-2l1.8-12-9-9q-2-3 1-4l12-2Z"/><path d="m23 11-4 8-8 1.5" stroke="white" fill="none" stroke-width="3"/>',
@@ -60,6 +62,10 @@ let view = 'home',
   resultsAt = 0,
   high = false;
 const prefs = {
+  name: '拍蚊高手',
+  difficulty: 'easy',
+  normal_mosquito: 0,
+  normal_fly: 0,
   muted: false,
   fx: 0.84,
   buzz: 0.65,
@@ -81,13 +87,19 @@ function persist() {
     localStorage.setItem('swat.games.v1', JSON.stringify(prefs));
   } catch {}
 }
+function bestKey() {
+  return prefs.difficulty === 'normal' ? 'normal_' + prefs.kind : prefs.kind;
+}
 function sync() {
   $$('.sound').forEach((el) => {
     el.innerHTML = icon(prefs.muted ? 'mute' : 'volume');
     el.setAttribute('aria-label', prefs.muted ? '开启声音' : '静音');
     el.title = el.getAttribute('aria-label');
   });
-  $('#record').textContent = prefs[prefs.kind];
+  $('#record').textContent = prefs[bestKey()];
+  $$('#difficulty button').forEach((b) =>
+    b.setAttribute('aria-pressed', b.dataset.action === prefs.difficulty),
+  );
   $$('.mode').forEach((el) => el.setAttribute('aria-pressed', el.dataset.action === prefs.kind));
   for (const id of ['#equipped', '#weapon']) swatch($(id), prefs.type);
   persist();
@@ -130,11 +142,30 @@ const titles = {
   gear: '拍子选择',
   help: '玩法说明',
   pause: '暂停一下',
+  board: '分数排行榜',
+  share: '分享战绩',
+  restart: '重新开局？',
+  traits: '飞虫性格',
   result: '本局战绩',
 };
 function contents(name) {
+  if (name === 'board') return boardContents();
+  if (name === 'share') return shareContents();
+  if (name === 'traits')
+    return (
+      temperaments.map((t) => tip(t.pose, t.name + ' · ' + t.tactic, t.tell)).join('') +
+      actionButton('close', '知道了', 'gold')
+    );
+  if (name === 'restart')
+    return (
+      '<p>当前分数会清零，这局不会上榜。</p><div class="actions">' +
+      actionButton('start', '重开') +
+      actionButton('resume', '接着拍', 'gold') +
+      '</div>'
+    );
   if (name === 'settings')
     return (
+      '<label class="setting">上榜昵称<input type="text" maxlength="10" autocomplete="off" id="playerName" placeholder="拍蚊高手"></label>' +
       slider('buzz', '嗡鸣音量') +
       slider('fx', '动作音量') +
       toggle('muted', '全部静音') +
@@ -164,6 +195,34 @@ function contents(name) {
         )
         .join('') + actionButton('close', '选好了', 'gold')
     );
+  if (name === 'help' && prefs.difficulty === 'normal') {
+    return (
+      tip(
+        'rage',
+        '追着它，逼它先出招',
+        '移动鼠标或按住拖动拍影，点按或松手出拍。正常难度看动作，先试试贴着暴躁虫追。',
+      ) +
+      tip(
+        'dizzy',
+        '冲过头就是机会',
+        '等它急刹发晕、假死睁眼或落地搓手。用性格诱出破绽再命中，额外加 80 分。',
+      ) +
+      tip(
+        'laugh',
+        '拍空了也别急',
+        '趁它捧腹大笑、跳完舞或向你鞠躬时反击，额外加 40 分。被骗会多冷却 0.2 秒。',
+      ) +
+      tip(
+        'bite',
+        '120 秒，连击最高 2 倍',
+        '每 3 只换一种性格。看穿假死加 50 分，打断叮咬加 75 分。分数按模式和难度分榜。',
+      ) +
+      '<div class="actions">' +
+      actionButton('traits', '性格图鉴') +
+      actionButton('close', '知道了', 'gold') +
+      '</div>'
+    );
+  }
   if (name === 'help')
     return (
       tip(
@@ -194,6 +253,7 @@ function contents(name) {
     return (
       '<div class="sheet-buttons">' +
       actionButton('resume', '继续游戏', 'gold') +
+      (game.normal ? actionButton('traits', '性格图鉴') : '') +
       actionButton('gear', '切换拍子') +
       actionButton('settings', '游戏设置') +
       actionButton('start', '重新开始') +
@@ -210,12 +270,15 @@ function contents(name) {
       ['看穿假死', s.reads],
       ['擦边次数', s.grazes],
     ];
+    if (game.normal) stats.push(['诱招命中', s.created], ['嘲讽反击', s.counters]);
     if (game.kind === 'mosquito') stats.push(['打断叮咬', s.interrupts], ['被叮包数', s.bites]);
     return (
       '<small>' +
       (high ? '刷新纪录！ · ' : '') +
       (game.kind === 'fly' ? '苍蝇' : '蚊子') +
-      '模式 · 第 ' +
+      ' · ' +
+      (game.normal ? '正常' : '新手') +
+      ' · 第 ' +
       game.level +
       ' 关</small><div class="total num">' +
       s.score +
@@ -225,7 +288,14 @@ function contents(name) {
       s.fooled +
       ' 次，拍空 ' +
       (s.shots - s.hits - s.grazes) +
-      ' 次！</span></div><div class="actions">' +
+      ' 次！</span></div><div class="result-links">' +
+      actionButton(
+        'board',
+        icon('trophy') + (placement ? '本机第 ' + placement + ' 名' : '排行榜'),
+        'cream',
+      ) +
+      actionButton('share', icon('share') + '分享战绩', 'cream') +
+      '</div><div class="actions">' +
       actionButton('home', '主菜单') +
       actionButton('start', '再来一局', 'gold') +
       '</div>'
@@ -243,6 +313,9 @@ function dialog(name) {
     '</h2>' +
     (name === 'result' ? '' : actionButton('close', icon('close'), 'cream close')) +
     contents(name);
+  if (name === 'board') renderBoard();
+  if (name === 'settings') $('#playerName').value = prefs.name;
+  if (name === 'share') renderShare();
   sheet.querySelector('.close')?.setAttribute('aria-label', '关闭');
   $$('.choice canvas').forEach((c, i) => swatch(c, i));
   $$('[data-pose]').forEach((c) => actor(c, prefs.kind, c.dataset.pose, 0.77));
@@ -262,6 +335,18 @@ function hide() {
   prevFocus = null;
 }
 function closeModal() {
+  if (modal === 'restart') {
+    hide();
+    return;
+  }
+  if (modal === 'traits' && view === 'home') {
+    dialog('help');
+    return;
+  }
+  if (view === 'result' && modal !== 'result') {
+    dialog('result');
+    return;
+  }
   if (view === 'result') {
     menu();
     return;
@@ -303,7 +388,10 @@ function start() {
   $('#game').classList.add('playing');
   $('#home').hidden = true;
   $('#hud').hidden = false;
-  game = new Battle(prefs.kind, prefs.type, effects);
+  currentRecord = null;
+  pointer = null;
+  stamp = performance.now();
+  game = new Battle(prefs.kind, prefs.type, effects, prefs.difficulty);
   game.resize(innerWidth, innerHeight);
   art.clear();
   nextLevel();
@@ -313,9 +401,21 @@ function start() {
 function end() {
   view = 'result';
   resultsAt = performance.now();
-  high = game.stats.score > prefs[game.kind];
+  const key = bestKey();
+  high = game.stats.score > prefs[key];
+  currentRecord = {
+    kind: game.kind,
+    difficulty: game.difficulty,
+    name: prefs.name,
+    level: game.level,
+    date: Date.now(),
+    personality: game.personality.name,
+    stats: { ...game.stats },
+  };
+  placement = game.stats.score > 0 ? SwatRecords.add(currentRecord) : 0;
+  published = false;
   if (high) {
-    prefs[game.kind] = game.stats.score;
+    prefs[key] = game.stats.score;
     persist();
   }
   $('#hud').hidden = true;
@@ -333,6 +433,9 @@ function refreshHud() {
     String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
   $('.time').classList.toggle('danger', seconds <= 10);
   $('#stage').textContent = '第 ' + g.level + ' 关';
+  $('#character').textContent = (g.normal ? '正常' : '新手') + ' · ' + g.personality.name + '型';
+  $('#restart').classList.toggle('callout', g.pointing);
+  $('#hud').classList.toggle('point-score', g.director.pointTarget === 'points');
   $('#streak').hidden = g.combo < 2;
   if (g.combo > 1) {
     $('#streak strong').textContent =
@@ -341,7 +444,7 @@ function refreshHud() {
   }
   $('#hint').hidden = !g.guidance;
   $('#hint').textContent = g.guidance;
-  $('#hint').style.color = g.open ? '#ffe244' : '';
+  $('#hint').style.color = !g.normal && g.open ? '#ffe244' : '';
   $('#hint').classList.toggle('above', g.y > 0.73);
   $('#feedback').hidden = !g.feedback;
   $('#feedback').textContent = g.feedback || '';
@@ -363,6 +466,30 @@ document.addEventListener('click', (e) => {
       sync();
       audio.play('click');
       break;
+    case 'easy':
+    case 'normal':
+      prefs.difficulty = act;
+      sync();
+      break;
+    case 'board':
+      filters = { kind: prefs.kind, difficulty: prefs.difficulty, scope: 'local' };
+      dialog('board');
+      break;
+    case 'filter':
+      filters[b.dataset.key] = b.dataset.value;
+      renderBoard();
+      break;
+    case 'publish':
+      publishRecord(b);
+      break;
+    case 'savePoster':
+    case 'copyScore':
+    case 'sendScore':
+      shareAction(act);
+      break;
+    case 'restart':
+    case 'share':
+    case 'traits':
     case 'settings':
     case 'gear':
     case 'help':
@@ -393,6 +520,8 @@ document.addEventListener('click', (e) => {
       break;
     }
     case 'resume':
+      hide();
+      break;
     case 'close':
       closeModal();
       break;
@@ -405,6 +534,11 @@ document.addEventListener('click', (e) => {
   }
 });
 sheet.addEventListener('input', (e) => {
+  if (e.target.id === 'playerName') {
+    prefs.name = e.target.value.trim() || '拍蚊高手';
+    persist();
+    return;
+  }
   if (e.target.type !== 'range') return;
   prefs[e.target.dataset.key] = e.target.value / 100;
   e.target.nextElementSibling.textContent = e.target.value;
@@ -439,14 +573,17 @@ canvas.addEventListener('pointerup', (e) => {
   if (!modal && view === 'play') {
     aim(e);
     game.swing(true);
+    game.director.release();
     art.aiming = false;
   }
 });
 canvas.addEventListener('pointercancel', () => {
+  game?.director.release();
   pointer = null;
   art.aiming = false;
 });
 canvas.addEventListener('pointerleave', () => {
+  game?.director.release();
   art.aiming = false;
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -506,15 +643,16 @@ function frame(now) {
     refreshHud();
     audio.update({
       species: game.kind,
-      state: game.state,
+      state: game.asleep && !game.open ? 'fake' : game.state,
+      pose: game.pose,
       x: game.x,
       y: game.y,
       depth: game.z,
       t: game.t,
-      duration: game.state === 'fake' ? game.wind : game.duration,
+      duration: game.asleep ? game.wind : game.duration,
     });
     if (game.time <= 0) end();
-  } else if (view === 'result') {
+  } else if (view === 'result' && modal === 'result') {
     const t = (now - resultsAt) * 0.001;
     actor($('#tease'), game.kind, 'result', t, game.level);
     if (t < 3.1)
@@ -524,3 +662,208 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// A static or single-file game stays entirely local. A game server advertises
+// its own board, where scores appear only after the player chooses to post.
+const sharedBoard = !!document.querySelector('meta[name="swat-server"]');
+let currentRecord = null,
+  placement = 0,
+  published = false,
+  filters = {},
+  boardVersion = 0;
+const boardChoices = (key, choices) =>
+  '<div class="board-tabs">' +
+  Object.entries(choices)
+    .map(
+      ([value, label]) =>
+        '<button data-action="filter" data-key="' +
+        key +
+        '" data-value="' +
+        value +
+        '">' +
+        label +
+        '</button>',
+    )
+    .join('') +
+  '</div>';
+function boardContents() {
+  return (
+    '<div class="board-head">' +
+    (sharedBoard ? boardChoices('scope', { local: '本机榜', shared: '同服榜' }) : '<span>本机前十名</span>') +
+    '<small id="boardNote"></small></div>' +
+    '<div class="filters">' +
+    boardChoices('kind', { mosquito: '蚊子', fly: '苍蝇' }) +
+    boardChoices('difficulty', { easy: '新手', normal: '正常' }) +
+    '</div>' +
+    '<div id="ranking" aria-live="polite"></div><div id="boardFooter"></div>'
+  );
+}
+function boardFooter() {
+  const own =
+    currentRecord && currentRecord.kind === filters.kind && currentRecord.difficulty === filters.difficulty;
+  const el = $('#boardFooter');
+  if (own && sharedBoard && !published && currentRecord.stats.score > 0) {
+    el.innerHTML = '<span>同服玩家将看到你的昵称和战绩</span>' + actionButton('publish', '提交同服榜');
+  } else {
+    el.textContent =
+      own && published
+        ? published
+        : filters.scope === 'shared'
+          ? '仅显示此服务器上玩家主动提交的前 10 名。'
+          : '本机自动记录前 10 名，可在设置中修改昵称。';
+  }
+}
+function showRows(rows) {
+  const target = $('#ranking');
+  target.replaceChildren();
+  if (!rows.length) {
+    target.innerHTML = '<canvas width="260" height="220"></canvas><p>第一名还空着呢！</p>';
+    actor(target.querySelector('canvas'), filters.kind, 'taunt', 0.6);
+    return;
+  }
+  for (const [i, r] of rows.slice(0, 10).entries()) {
+    const el = document.createElement('div');
+    el.className = 'entry';
+    if (currentRecord?.date === r.date && currentRecord?.name === r.name) el.classList.add('mine');
+    const date = new Date(r.date);
+    for (const [label, text] of [
+      ['place', i + 1],
+      ['player', r.name],
+      ['when', date.getMonth() + 1 + '月' + date.getDate() + '日'],
+      ['scoreNum', r.stats.score],
+    ]) {
+      const span = document.createElement('span');
+      span.className = label;
+      span.textContent = text;
+      el.append(span);
+    }
+    target.append(el);
+  }
+}
+async function renderBoard() {
+  const version = ++boardVersion;
+  $$('.board-tabs button').forEach((b) =>
+    b.setAttribute('aria-pressed', filters[b.dataset.key] === b.dataset.value),
+  );
+  const target = $('#ranking');
+  const { kind, difficulty, scope } = filters;
+  $('#boardNote').textContent =
+    (kind === 'mosquito' ? '蚊子' : '苍蝇') + ' · ' + (difficulty === 'normal' ? '正常' : '新手');
+  boardFooter();
+  if (scope === 'local') {
+    showRows(SwatRecords.list(kind, difficulty));
+    return;
+  }
+  target.textContent = '正在读取成绩…';
+  try {
+    const r = await fetch('/api/scores?' + new URLSearchParams({ kind, difficulty }), { cache: 'no-store' });
+    if (!r.ok) throw Error();
+    const rows = await r.json();
+    if (version === boardVersion && target.isConnected) showRows(rows);
+  } catch {
+    if (version === boardVersion && target.isConnected)
+      target.textContent = '暂时连不上同服榜，可先查看本机榜。';
+  }
+}
+async function publishRecord(button) {
+  const r = currentRecord;
+  if (!r || !sharedBoard || published) return;
+  button.disabled = true;
+  button.textContent = '提交中…';
+  try {
+    const response = await fetch('/api/scores', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        date: r.date,
+        name: r.name,
+        kind: r.kind,
+        difficulty: r.difficulty,
+        stats: { score: r.stats.score, hits: r.stats.hits, shots: r.stats.shots },
+      }),
+    });
+    if (!response.ok) throw Error();
+    const result = await response.json();
+    if (currentRecord !== r) return;
+    published = result.saved ? '已上同服榜！' : '提交成功，本局未进同服前 10 名。';
+    if (modal === 'board') {
+      filters = { kind: r.kind, difficulty: r.difficulty, scope: 'shared' };
+      renderBoard();
+    }
+  } catch {
+    if (button.isConnected) {
+      button.disabled = false;
+      button.textContent = '提交失败，重试';
+    }
+  }
+}
+
+let posterFile = null;
+function shareContents() {
+  return (
+    '<div id="poster">正在生成战绩卡…</div><div class="share-tools">' +
+    (navigator.share ? actionButton('sendScore', '系统分享', 'gold') : '') +
+    actionButton('savePoster', '保存图片') +
+    actionButton('copyScore', '复制战绩') +
+    '</div><div id="shareNote" role="status"></div>'
+  );
+}
+async function renderShare() {
+  const target = $('#poster');
+  const note = $('#shareNote');
+  posterFile = null;
+  const save = $('[data-action=savePoster]');
+  save.disabled = true;
+  try {
+    const image = await SwatRecords.poster(currentRecord);
+    if (!target.isConnected) return;
+    target.replaceChildren(image);
+    const blob = await new Promise((resolve) => image.toBlob(resolve, 'image/png'));
+    if (!target.isConnected) return;
+    if (!blob) throw Error();
+    posterFile = new File([blob], '拍死它-' + currentRecord.stats.score + '分.png', { type: 'image/png' });
+    save.disabled = false;
+  } catch {
+    note.textContent = '战绩图片暂不可用，可以复制文字。';
+    if (!target.children.length) target.textContent = SwatRecords.caption(currentRecord);
+  }
+}
+async function shareAction(action) {
+  const note = $('#shareNote'),
+    text = SwatRecords.caption(currentRecord);
+  note.textContent = '';
+  if (action === 'savePoster' && posterFile) {
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(posterFile);
+    a.href = url;
+    a.download = posterFile.name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    note.textContent = '已发起图片下载';
+    return;
+  }
+  if (action === 'sendScore') {
+    const data = { title: '拍死它！嗡嗡大作战', text };
+    try {
+      if (posterFile && navigator.canShare?.({ files: [posterFile] })) data.files = [posterFile];
+      await navigator.share(data);
+    } catch (e) {
+      if (e.name !== 'AbortError') note.textContent = '当前浏览器无法分享，请保存图片或复制战绩。';
+    }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    note.textContent = '战绩已复制，快去挑战好友吧！';
+  } catch {
+    const field = document.createElement('textarea');
+    field.readOnly = true;
+    field.value = text;
+    field.setAttribute('aria-label', '手动复制战绩');
+    note.replaceChildren(field);
+    field.select();
+    if (document.execCommand('copy')) note.textContent = '战绩已复制';
+  }
+}

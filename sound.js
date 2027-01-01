@@ -4,6 +4,25 @@
   const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
   const random = (min, max) => min + Math.random() * (max - min);
   const tau = Math.PI * 2;
+  const spatialEffects = new Set([
+    'ding',
+    'bite',
+    'rub',
+    'reveal',
+    'fooled',
+    'graze',
+    'slap',
+    'electric',
+    'cup',
+    'point',
+    'rage',
+    'scared',
+    'dizzy',
+    'laugh',
+    'bow',
+    'dance',
+    'yawn',
+  ]);
 
   class BugAudio {
     constructor() {
@@ -90,6 +109,7 @@
         mosquito: wave([1, 0.42, 0.22, 0.105, -0.07, 0.037]),
         fly: wave([0.7, 0.76, 0.53, 0.43, -0.31, 0.26, 0.17, -0.14, 0.076, 0.051, 0.032]),
       };
+      this.squeak = wave([1, 0.4, -0.26, 0.31, 0.13, -0.045]);
       this.species = null;
       this.wings = [1, 0.32].map((volume, i) => {
         const osc = c.createOscillator();
@@ -118,7 +138,7 @@
       this.prev = null;
     }
 
-    update({ species, state, x = 0.5, y = 0.5, depth = 0.5, t = 0, duration = 1 }) {
+    update({ species, state, pose, x = 0.5, y = 0.5, depth = 0.5, t = 0, duration = 1 }) {
       if (!this.ctx) return;
       const now = this.ctx.currentTime;
       const quiet = state === 'silent' || state === 'hit' || (state === 'fake' && t < duration - 0.15);
@@ -138,7 +158,53 @@
       const phase = clamp(t / Math.max(0.001, duration));
       let pitch = 1,
         volume = 1;
-      switch (state) {
+      // The same pose can recur in a skit and in a bait sequence. Keep the
+      // motion in sync with game time, even after pausing or a slow frame.
+      const action = state === 'skit' || state === 'bait' ? pose : state;
+      switch (action) {
+        case 'dance': {
+          const hop = Math.sin(tau * 3.3 * t);
+          volume = 0.48 + 0.32 * hop ** 2;
+          pitch = 1 + 0.17 * hop;
+          break;
+        }
+        case 'laugh': {
+          const chuckle = (t / 0.14) % 1;
+          volume = 0.12 + 0.72 * Math.sin(Math.PI * chuckle) ** 2;
+          pitch = 1.24 - 0.35 * chuckle - 0.11 * phase;
+          break;
+        }
+        case 'bow':
+          volume = 0.54 - 0.45 * Math.sin(Math.PI * phase);
+          pitch = 0.98 - 0.34 * Math.sin(Math.PI * phase);
+          break;
+        case 'yawn':
+          volume = 0.2 + 0.19 * phase;
+          pitch = 0.66 + 0.26 * Math.sin(Math.PI * phase);
+          break;
+        case 'point':
+          volume = 0.36 + 0.52 * Math.exp(-10 * t);
+          pitch = 0.93 + 0.31 * Math.exp(-7 * t);
+          break;
+        case 'rage':
+          volume = 0.77 + 0.23 * Math.sin(t * 57);
+          pitch = 0.72 + 0.33 * phase + 0.11 * Math.sin(t * 32);
+          break;
+        case 'scared':
+          volume = 0.55 + 0.29 * Math.cos(t * 70);
+          pitch = 1.26 - 0.14 * phase + 0.11 * Math.sin(t * 61);
+          break;
+        case 'dizzy': {
+          // A slow, uneven wobble remains recognizable with effects muted.
+          const wobble = Math.sin(tau * (5.6 - 1.45 * phase) * t);
+          volume = 0.46 + 0.18 * wobble;
+          pitch = 0.79 + 0.23 * wobble;
+          break;
+        }
+        case 'wake':
+          volume = 0.17 + 0.38 * phase;
+          pitch = 0.76 + 0.35 * phase;
+          break;
         case 'ear':
           depth = Math.max(depth, Math.sin(Math.PI * phase) ** 0.45);
           volume = 1.13;
@@ -225,10 +291,7 @@
       const c = this.ctx;
       const now = c.currentTime;
       let out = this.fx;
-      if (
-        c.createStereoPanner &&
-        ['ding', 'bite', 'rub', 'reveal', 'fooled', 'graze', 'slap', 'electric', 'cup'].includes(name)
-      ) {
+      if (c.createStereoPanner && spatialEffects.has(name)) {
         out = c.createStereoPanner();
         out.pan.value = this.pan * 0.65;
         out.connect(this.fx);
@@ -262,6 +325,24 @@
       const tone = (...args) => burst('sine', ...args);
       const grit = (...args) => burst('bandpass', ...args);
       const pop = (...args) => burst('triangle', ...args);
+      // Short, nonverbal squeaks. The fly has a huskier, lower register.
+      const squeal = (delay, length, frequencies, volume) => {
+        const start = now + delay;
+        const source = c.createOscillator();
+        source.setPeriodicWave(this.squeak);
+        const scale = this.species === 'fly' ? 0.79 : 1;
+        source.frequency.setValueCurveAtTime(
+          Float32Array.from(frequencies, (f) => f * scale),
+          start,
+          length,
+        );
+        const envelope = this.gain(out, 0);
+        const curve = Float32Array.from([0, 0.87, 1, 0.74, 0.47, 0.13, 0], (v) => v * volume);
+        envelope.gain.setValueCurveAtTime(curve, start, length);
+        source.connect(envelope);
+        source.start(start);
+        source.stop(start + length);
+      };
       const slap = (v) => {
         const k = random(0.94, 1.07);
         grit(0, 0.07, 4200 * k, 900, 0.85 * v, 0.001, 0.5);
@@ -272,6 +353,54 @@
       };
 
       switch (name) {
+        case 'point':
+          grit(0, 0.085, 930, 3800, 0.21, 0.025);
+          pop(0.038, 0.065, 1260, 435, 0.14);
+          squeal(0.056, 0.14, [440, 805, 730, 410], 0.086);
+          break;
+        case 'rage':
+          // Two puffs of steam over a sputtering growl.
+          squeal(0, 0.32, [245, 170, 225, 183, 267, 211, 358, 154], 0.17);
+          grit(0.036, 0.19, 1720, 3810, 0.24, 0.035, 0.56);
+          grit(0.17, 0.21, 3070, 940, 0.19, 0.024, 0.59);
+          break;
+        case 'scared':
+          grit(0, 0.13, 1550, 4390, 0.2, 0.044);
+          squeal(0.01, 0.22, [316, 618, 1060, 897, 965, 712], 0.106);
+          break;
+        case 'dizzy':
+          // A rubbery thunk, then two close resonances beat against each
+          // other like a bent spring. Distinct from the steady bite bell.
+          pop(0, 0.092, 455, 111, 0.16);
+          tone(0.026, 0.41, 1180, 870, 0.061, 0.013);
+          tone(0.026, 0.41, 1194, 880, 0.057, 0.013);
+          break;
+        case 'laugh':
+          for (let i = 0; i < 3; i++) {
+            const start = i * 0.14;
+            const peak = random(650, 710) - i * 64;
+            grit(start, 0.088, 1980, 1210, 0.13, 0.012);
+            squeal(start + 0.012, 0.113, [peak * 0.74, peak, peak * 0.69, 265], 0.122 - i * 0.014);
+          }
+          break;
+        case 'bow':
+          grit(0, 0.27, 2900, 440, 0.23, 0.068);
+          squeal(0.019, 0.22, [586, 492, 247, 172], 0.079);
+          pop(0.18, 0.066, 235, 96, 0.14);
+          break;
+        case 'dance':
+          // Tiny shoes scuff and tap the surface.
+          for (const start of [0, 0.156, 0.305]) {
+            grit(start, 0.109, 920, 3650, 0.16, 0.035, 1.3);
+            grit(start + 0.055, 0.053, 4020, 930, 0.21);
+            pop(start + 0.055, 0.068, random(310, 490), 103, 0.14);
+          }
+          break;
+        case 'yawn':
+          grit(0, 0.29, 770, 2490, 0.13, 0.107);
+          squeal(0.044, 0.48, [189, 272, 357, 395, 327, 230, 147], 0.114);
+          grit(0.27, 0.25, 1860, 590, 0.18, 0.06);
+          break;
         case 'click':
           pop(0, 0.062, 690, 368, 0.21);
           grit(0, 0.025, 3100, 1300, 0.18);
