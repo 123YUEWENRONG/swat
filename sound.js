@@ -1,0 +1,351 @@
+// Original procedural insect and room sounds. Audio is created only on a user gesture.
+(() => {
+  'use strict';
+  const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
+  const random = (min, max) => min + Math.random() * (max - min);
+  const tau = Math.PI * 2;
+
+  class BugAudio {
+    constructor() {
+      this.settings = { muted: false, buzz: 0.72, fx: 0.85 };
+      this.pan = 0;
+      this.depth = 0.5;
+    }
+
+    unlock() {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!Context) return;
+      if (!this.ctx || this.ctx.state === 'closed') {
+        try {
+          this.ctx = new Context({ latencyHint: 'interactive' });
+          this.build();
+        } catch {
+          this.ctx?.close?.().catch(() => {});
+          this.ctx = null;
+          return;
+        }
+      }
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    }
+
+    set(options) {
+      const s = this.settings;
+      if (options.muted !== undefined) s.muted = Boolean(options.muted);
+      for (const key of ['buzz', 'fx']) {
+        if (Number.isFinite(options[key])) s[key] = clamp(options[key]);
+      }
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      this.master.gain.setTargetAtTime(s.muted ? 0 : 0.77, now, 0.008);
+      this.buzz.gain.setTargetAtTime(s.buzz, now, 0.012);
+      this.fx.gain.setTargetAtTime(s.fx, now, 0.012);
+    }
+
+    gain(dest, amount) {
+      const node = this.ctx.createGain();
+      node.gain.value = amount;
+      node.connect(dest);
+      return node;
+    }
+
+    build() {
+      const c = this.ctx;
+      const compressor = c.createDynamicsCompressor();
+      compressor.threshold.value = -13;
+      compressor.knee.value = 6;
+      compressor.ratio.value = 8;
+      compressor.attack.value = 0.001;
+      compressor.release.value = 0.12;
+      compressor.connect(c.destination);
+      this.master = this.gain(compressor, 0);
+      this.buzz = this.gain(this.master, 0);
+      this.fx = this.gain(this.master, 0);
+      this.set(this.settings);
+
+      // One listener at the origin. Move the source in front of it in metres.
+      try {
+        const p = c.createPanner();
+        p.panningModel = 'HRTF';
+        p.distanceModel = 'inverse';
+        p.refDistance = 0.45;
+        p.rolloffFactor = 0.58;
+        this.space = p;
+      } catch {
+        this.space = c.createStereoPanner?.() || c.createGain();
+      }
+      this.space.connect(this.buzz);
+      const envelope = this.gain(this.space, 0);
+      this.amplitude = envelope.gain;
+      const filter = c.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.Q.value = -0.6;
+      filter.connect(envelope);
+      this.cutoff = filter.frequency;
+
+      // Independent wings drift apart by a few hertz. The lower fly buzz has
+      // more upper harmonics, while mosquitoes have a thinner, steadier whine.
+      const wave = (partials) =>
+        c.createPeriodicWave(new Float32Array(partials.length + 1), Float32Array.from([0, ...partials]));
+      this.waves = {
+        mosquito: wave([1, 0.42, 0.22, 0.105, -0.07, 0.037]),
+        fly: wave([0.7, 0.76, 0.53, 0.43, -0.31, 0.26, 0.17, -0.14, 0.076, 0.051, 0.032]),
+      };
+      this.species = null;
+      this.wings = [1, 0.32].map((volume, i) => {
+        const osc = c.createOscillator();
+        osc.connect(this.gain(filter, volume));
+        const flutter = c.createOscillator();
+        flutter.frequency.value = i ? 23.7 : 16.5;
+        flutter.connect(this.gain(osc.detune, i ? 16 : 11));
+        flutter.start();
+        osc.start();
+        return osc;
+      });
+
+      this.noise = c.createBuffer(1, 2 * c.sampleRate, c.sampleRate);
+      const samples = this.noise.getChannelData(0);
+      for (let i = 0; i < samples.length; ++i) samples[i] = random(-1, 1);
+      const air = c.createBufferSource();
+      air.buffer = this.noise;
+      air.loop = true;
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.Q.value = 1.2;
+      this.band = band.frequency;
+      air.connect(band);
+      band.connect(this.gain(filter, 0.14));
+      air.start();
+      this.prev = null;
+    }
+
+    update({ species, state, x = 0.5, y = 0.5, depth = 0.5, t = 0, duration = 1 }) {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const quiet = state === 'silent' || state === 'hit' || (state === 'fake' && t < duration - 0.15);
+      if (quiet) {
+        if (this.prev != null) {
+          this.amplitude.setTargetAtTime(0, now, 0.003);
+          this.prev = null;
+        }
+        return;
+      }
+      const fly = species === 'fly';
+      const kind = fly ? 'fly' : 'mosquito';
+      if (this.species !== kind) {
+        for (const wing of this.wings) wing.setPeriodicWave(this.waves[kind]);
+        this.species = kind;
+      }
+      const phase = clamp(t / Math.max(0.001, duration));
+      let pitch = 1,
+        volume = 1;
+      switch (state) {
+        case 'ear':
+          depth = Math.max(depth, Math.sin(Math.PI * phase) ** 0.45);
+          volume = 1.13;
+          pitch += 0.06 * Math.sin(t * 30);
+          break;
+        case 'stop':
+          volume = t < 0.09 ? 0.025 : 0.44;
+          pitch = 0.89;
+          break;
+        case 'feint':
+          volume = t < 0.12 ? 0.05 : 0.85;
+          pitch += 0.13 * Math.sin(t * 21);
+          break;
+        case 'groom':
+          volume = 0.2;
+          pitch = 0.74;
+          break;
+        case 'fake':
+          volume = 0.14 + 0.08 * Math.sin(t * 110);
+          pitch = 0.8;
+          break;
+        case 'circle':
+          volume += 0.2 * Math.sin(phase * tau * 2);
+          break;
+        case 'launch':
+          volume += 0.48 * Math.exp(-5 * phase);
+          pitch += 0.28 * Math.exp(-4 * phase);
+          break;
+        case 'bite':
+          depth = Math.max(depth, 0.91);
+          pitch = 1.24 + 0.08 * phase;
+          volume = 0.71;
+          break;
+        case 'graze':
+          pitch += 0.26 * (1 - phase);
+          volume = 0.53;
+          break;
+        case 'face':
+        case 'taunt': {
+          // Three short, falling bursts with a breath between them.
+          const beat = (t * 5.5) % 1;
+          volume = 0.14 + Math.sin(Math.PI * beat) ** 2;
+          pitch = 1.2 - 0.23 * beat + 0.06 * Math.sin(t * 13);
+          if (state === 'face') depth = Math.max(depth, 0.93);
+          break;
+        }
+        case 'result':
+          volume = 0.62 * Math.max(0, 1 - t / 3) * (0.62 + 0.38 * Math.sin(t * 22));
+          break;
+      }
+
+      const dt = this.prev == null ? 0 : now - this.prev;
+      const speed = dt > 0.001 && dt < 0.15 ? (depth - this.depth) / dt : 0;
+      this.depth = clamp(depth);
+      this.pan = clamp(2 * x - 1, -1, 1);
+      this.prev = now;
+      const p = this.space;
+      const azimuth = this.pan * 1.37;
+      const r = 0.36 + (1 - this.depth) * 2.3;
+      const pos = [Math.sin(azimuth) * r, (0.5 - y) * r, -Math.cos(azimuth) * r];
+      if (p.positionX) {
+        [p.positionX, p.positionY, p.positionZ].forEach((param, i) =>
+          param.setTargetAtTime(pos[i], now, 0.017),
+        );
+      } else if (p.setPosition) {
+        p.setPosition(...pos);
+      } else {
+        p.pan?.setTargetAtTime(this.pan, now, 0.018);
+        volume /= 1 + 0.58 * (Math.max(0.45, r) / 0.45 - 1);
+      }
+
+      const drift = 0.03 * Math.sin(now * 5.1) + 0.022 * Math.sin(now * 11.7);
+      const hz = (fly ? 198 : 474) * pitch * (1 + drift + clamp(0.018 * speed, -0.07, 0.07));
+      this.wings[0].frequency.setTargetAtTime(hz, now, 0.021);
+      this.wings[1].frequency.setTargetAtTime(hz * 1.009 + 1.7, now, 0.019);
+      this.cutoff.setTargetAtTime(1250 + 2850 * this.depth, now, 0.026);
+      this.band.setTargetAtTime(hz * (fly ? 5 : 3.2), now, 0.022);
+      const beat = 1 + 0.09 * Math.sin(37 * now);
+      this.amplitude.setTargetAtTime(volume * beat * (fly ? 0.142 : 0.106), now, 0.013);
+    }
+
+    play(name) {
+      if (!this.ctx || this.settings.muted || this.settings.fx === 0) return;
+      const c = this.ctx;
+      const now = c.currentTime;
+      let out = this.fx;
+      if (
+        c.createStereoPanner &&
+        ['ding', 'bite', 'rub', 'reveal', 'fooled', 'graze', 'slap', 'electric', 'cup'].includes(name)
+      ) {
+        out = c.createStereoPanner();
+        out.pan.value = this.pan * 0.65;
+        out.connect(this.fx);
+      }
+
+      // A short decaying resonator or a sweep through filtered room noise.
+      const burst = (type, delay, length, a, b, amplitude, attack = 0.002, q = 0.8) => {
+        const start = now + delay;
+        const end = start + length;
+        const envelope = this.gain(out, 0);
+        const env = envelope.gain;
+        env.setValueAtTime(0, start);
+        env.linearRampToValueAtTime(amplitude, start + attack);
+        env.exponentialRampToValueAtTime(0.0001, end);
+        const noise = type.endsWith('pass');
+        const source = noise ? c.createBufferSource() : c.createOscillator();
+        const filter = noise ? c.createBiquadFilter() : source;
+        if (noise) {
+          source.buffer = this.noise;
+          filter.Q.value = q;
+          source.connect(filter);
+        }
+        filter.type = type;
+        filter.frequency.setValueAtTime(a, start);
+        filter.frequency.exponentialRampToValueAtTime(b, end);
+        filter.connect(envelope);
+        if (noise) source.start(start, random(0, 1));
+        else source.start(start);
+        source.stop(end + 0.003);
+      };
+      const tone = (...args) => burst('sine', ...args);
+      const grit = (...args) => burst('bandpass', ...args);
+      const pop = (...args) => burst('triangle', ...args);
+      const slap = (v) => {
+        const k = random(0.94, 1.07);
+        grit(0, 0.07, 4200 * k, 900, 0.85 * v, 0.001, 0.5);
+        grit(0.003, 0.12, 1200, 320, 1.05 * v, 0.002, 0.43);
+        pop(0.002, 0.097, 256 * k, 61, 0.57 * v);
+        tone(0.012, 0.123, 138 * k, 102, 0.17 * v);
+        grit(0.028, 0.082, 3300, 1310, 0.25 * v);
+      };
+
+      switch (name) {
+        case 'click':
+          pop(0, 0.062, 690, 368, 0.21);
+          grit(0, 0.025, 3100, 1300, 0.18);
+          break;
+        case 'start':
+        case 'level':
+          grit(0, 0.25, 650, 2900, 0.22, 0.073);
+          pop(0.04, 0.21, 216, name === 'start' ? 810 : 1260, 0.28, 0.025);
+          tone(0.143, 0.22, 1600, 1710, 0.065);
+          break;
+        case 'end':
+          pop(0, 0.46, 569, 102, 0.24, 0.014);
+          tone(0.2, 0.32, 271, 119, 0.18, 0.011);
+          break;
+        case 'ding':
+          tone(0, 0.34, 1490, 1479, 0.12, 0.003);
+          tone(0, 0.17, 2995, 3001, 0.032);
+          break;
+        case 'reveal':
+          pop(0, 0.13, 580, 1280, 0.13);
+          grit(0, 0.09, 2300, 4300, 0.16);
+          break;
+        case 'swing':
+          grit(0, 0.195, 430, 2150, 0.51, 0.078, 0.55);
+          grit(0.028, 0.124, 560, 148, 0.56, 0.062, 0.45);
+          break;
+        case 'miss':
+          slap(0.49);
+          pop(0.004, 0.17, 137, 84, 0.33);
+          grit(0.071, 0.13, 1450, 310, 0.26);
+          break;
+        case 'slap':
+          slap(1);
+          pop(0.01, 0.072, 514, 67, 0.22);
+          break;
+        case 'electric':
+          slap(0.79);
+          burst('sawtooth', 0.006, 0.25, 106, 59, 0.13, 0.004);
+          for (let i = 0; i < 13; ++i) {
+            const start = 0.008 + i * random(0.012, 0.021);
+            grit(start, random(0.014, 0.045), random(2700, 4800), 1100, random(0.16, 0.42), 0.001, 0.6);
+            burst('square', start, 0.018, random(450, 890), 103, 0.05, 0.001);
+          }
+          break;
+        case 'graze':
+          grit(0, 0.087, 1580, 3500, 0.39, 0.013);
+          pop(0.022, 0.12, 370, 847, 0.11);
+          break;
+        case 'fooled':
+          slap(0.42);
+          pop(0.04, 0.124, 285, 872, 0.2);
+          pop(0.14, 0.21, 872, 238, 0.14);
+          break;
+        case 'bite':
+          tone(0, 0.122, 795, 114, 0.19);
+          grit(0.016, 0.082, 1670, 489, 0.29);
+          break;
+        case 'rub':
+          for (let i = 0; i < 7; ++i) {
+            grit(i * 0.061, 0.08, i % 2 ? 2100 : 4300, i % 2 ? 3640 : 1900, random(0.082, 0.14), 0.019, 1.4);
+          }
+          break;
+        case 'cup':
+          for (const t of [0, 0.087]) {
+            const v = t ? 0.48 : 1;
+            grit(t, 0.056, 2200, 1150, 0.35 * v);
+            tone(t, 0.32, 1135, 1124, 0.095 * v);
+            tone(t, 0.22, 2038, 2045, 0.049 * v);
+            tone(t, 0.13, 3185, 3192, 0.022 * v);
+          }
+          break;
+      }
+    }
+  }
+
+  window.BugAudio = BugAudio;
+})();
